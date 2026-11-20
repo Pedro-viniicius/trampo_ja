@@ -157,3 +157,26 @@ Decididos pelo lead em 2026-11-13, nos achados da etapa 12 (roteiro manual no em
 ## 2026-11-14 — App no Expo SDK 58
 
 75. **Versão do Expo (substitui a D16):** o app sobe para o Expo SDK 58 (RN 0.88.1, React 19.3.0, Jest 30), porque o Expo Go da loja passou a abrir só o 58 (plano `docs/produto/planos/sdk-58.md`). Versões continuam exatas; `engines.node` da raiz vai para `>=22.13`, exigência do SDK 58 (aprovado pelo dono). `File.write` ficou assíncrono no `expo-file-system` 58, então o marcador de instalação (S2) e o arquivo da exportação usam `File.writeSync`, com o mesmo comportamento. A perda de sessão passa a usar o `redirectTo` do `Stack.Protected`; o `navigate('/entrar')` só fica para as rotas fora dos grupos (documentos legais) e só na transição para "sem sessão". O `2g`, que entra com o `@expo/cli` 58, é um registro local de eventos do CLI, sem rede, e não telemetria.
+
+## 2026-11-19 — Login com Google
+
+O dono pediu login com conta Google no app (até aqui fora do escopo, `docs/produto/briefs/mvp-trampo-ja.md:58`) e mandou seguir direto para a implementação. Plano `docs/produto/planos/login-google.md` (ADR-012, CA99 a CA110) e spec `docs/produto/specs/login-google.md`. O lead adotou as recomendações do arquiteto, confirmadas pelo dono em 2026-11-19 (D76 a D90, inclusive o identificador `br.com.trampoja.app` da D83):
+
+76. **Biblioteca do app:** `@react-native-google-signin/google-signin` 17.0.0 com `expo-dev-client` 58.0.21, atrás da porta `LoginGoogle`. O Google só funciona em development build; no Expo Go o botão não aparece e o resto do app segue igual.
+77. **Verificação na API:** `jose` 6.2.18 (JWKS do Google com cache), atrás da porta `VerificadorDeTokenGoogle`.
+78. **Sem vínculo automático:** se o e-mail do Google já é de uma conta, a API responde 409 `email_em_uso` e o app pede para entrar com e-mail e senha. Vincular pelo e-mail permitiria o pré-sequestro de conta, porque o cadastro não confirma o e-mail. Saem da spec a política A (toast de vínculo) e a tela "Vincular conta" (política B).
+79. **Primeira entrada:** tela de confirmação com o texto do aceite (D27), sem caixa de seleção e sem registro na API; idade mínima pelos termos (D28). O texto do cadastro com senha não muda.
+80. **Excluir e exportar conta Google:** novo ID token de até 10 min, do mesmo `sub`, escolhido pelo método da sessão (`trampoja.metodo` no secure-store). Uma conta tem um único método, então não há tela com os dois meios.
+81. **Conta Google sem senha** e sem "definir senha" nesta entrega. A troca de e-mail no Google não atualiza `contas.email` (a conta é achada pelo `sub`).
+82. **Development build:** `expo run:android` local para testar o Google; EAS só se o dono preferir.
+83. **Identificadores da loja:** `android.package` e `ios.bundleIdentifier` = `br.com.trampoja.app` (sugestão; o dono confirma antes de publicar, porque o valor é permanente na loja).
+84. **iOS:** o Google entra no iOS só junto com o Sign in with Apple (regra 4.8 da App Store), em plano próprio. Até lá o build iOS sai sem `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`, e o botão some.
+85. **Botão do Google:** segue a diretriz de marca do Google (fundo branco, borda `#747775`, texto `#1F1F1F`, "G" oficial), mas com a fonte Figtree 600 do app no lugar da Google Sans.
+
+Decididos pelo lead em 2026-11-19, na revisão do login com Google (rodadas 1 e 2):
+
+86. **`pnpm --filter mobile start` usa `expo start --go` (R1):** com o `expo-dev-client` instalado, o `expo start` puro abriria o development build. O `start:dev-client` serve o bundle ao development build.
+87. **"Falta pouco!" sem rota própria:** a tela é desenhada no contêiner da tela de origem, para o ID token não virar parâmetro de rota (CA104). O voltar do sistema, o gesto do iOS e o `router.back()` cancelam e voltam à tela de origem, com o foco no "Continuar com Google" (R2, D1, D2, Q1). Durante "Criando conta…", o voltar é ignorado.
+88. **Conta excluída no meio da entrada com Google (R4):** responde 401 `token_google_invalido`, não 500.
+89. **Textos legais na versão 2026-11-19 (rascunho, a revisar por profissional):** a política diz que o Google envia e-mail, identificador, nome e foto e que o app guarda só o e-mail e o identificador; diz também que exportar e excluir pedem a confirmação com o Google, que a exclusão apaga o vínculo e que o acesso continua listado na conta Google até a pessoa removê-lo. Os termos citam o Google no sigilo do acesso e na exclusão.
+90. **Client Web do Google sem "Authorized JavaScript origins" nem redirect URIs (S1):** sem `nonce`, é o que impede um site de obter um ID token com o mesmo `aud`. Nenhum development build aponta para a API de produção.

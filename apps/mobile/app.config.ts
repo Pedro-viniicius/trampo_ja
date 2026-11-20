@@ -3,6 +3,8 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 /**
  * Configuração dinâmica do Expo. Devolve o `app.json` como veio (o Expo o lê
  * antes e o entrega em `config`) e, no build de produção, confere a URL da API.
+ * Com `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` definido, acrescenta o plugin do
+ * login com Google (D84; ver `pluginDoGoogle`).
  *
  * O script `build:producao` liga `TRAMPOJA_BUILD=producao`. Sem essa variável
  * (o `build` comum, o `start` e os testes), nada é conferido aqui: o `.env`
@@ -14,6 +16,49 @@ export const BUILD_DE_PRODUCAO = 'producao';
 export interface AmbienteDoBuild {
   readonly TRAMPOJA_BUILD?: string;
   readonly EXPO_PUBLIC_API_URL?: string;
+  readonly EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?: string;
+}
+
+/** Nome do plugin de config do login com Google. */
+export const PLUGIN_DO_GOOGLE = '@react-native-google-signin/google-signin';
+
+/**
+ * Client ID do Google do tipo iOS: `<número>-<id>.apps.googleusercontent.com`.
+ * O grupo 1 vira o esquema de URL de retorno (`iosUrlScheme`). Mesmo formato
+ * que a API aceita em `GOOGLE_CLIENT_IDS` e que `configDoGoogle` confere em
+ * `src/api/config.ts` (repetido pelo mesmo motivo de `FORMATO_DA_URL`).
+ */
+const FORMATO_DO_CLIENT_ID_IOS =
+  /^(\d+-[a-z0-9]+)\.apps\.googleusercontent\.com$/;
+
+/**
+ * Entrada do plugin do Google em `plugins`, ou `null` sem o ID iOS.
+ *
+ * - Sem `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` (ou só com espaços): `null`. O
+ *   plugin sem `iosUrlScheme` exigiria o `GoogleService-Info.plist` do
+ *   Firebase, que o app não usa; no Android, o login sem Firebase não precisa
+ *   de plugin. O build iOS sai sem o botão do Google (D84, CA106).
+ * - Com o ID: o plugin com `iosUrlScheme` = `com.googleusercontent.apps.<id>`
+ *   (o ID iOS invertido, como pede a biblioteca).
+ * - ID fora do formato: lança `Error` com mensagem fixa, sem o valor.
+ */
+export function pluginDoGoogle(
+  iosClientId: string | undefined,
+): [string, { iosUrlScheme: string }] | null {
+  const valor = iosClientId?.trim() ?? '';
+  if (valor === '') {
+    return null;
+  }
+  const partes = FORMATO_DO_CLIENT_ID_IOS.exec(valor);
+  if (partes === null) {
+    throw new Error(
+      'app.config: EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID inválido, use <número>-<id>.apps.googleusercontent.com',
+    );
+  }
+  return [
+    PLUGIN_DO_GOOGLE,
+    { iosUrlScheme: `com.googleusercontent.apps.${partes[1]}` },
+  ];
 }
 
 /**
@@ -76,10 +121,16 @@ export default function configDoApp(
   env: AmbienteDoBuild = {
     TRAMPOJA_BUILD: process.env.TRAMPOJA_BUILD,
     EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
+    EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
+      process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
   },
 ): Partial<ExpoConfig> {
   if (env.TRAMPOJA_BUILD === BUILD_DE_PRODUCAO) {
     conferirUrlDeProducao(env.EXPO_PUBLIC_API_URL);
   }
-  return config;
+  const plugin = pluginDoGoogle(env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
+  if (plugin === null) {
+    return config;
+  }
+  return { ...config, plugins: [...(config.plugins ?? []), plugin] };
 }

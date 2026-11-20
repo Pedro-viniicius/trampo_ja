@@ -35,6 +35,7 @@ import {
 import {
   estiloDeFoco,
   type NomeDeIcone,
+  useFocarQuando,
   useFoco,
   useMargensSeguras,
 } from '../componentes/utilitarios';
@@ -257,9 +258,12 @@ export function Formulario({
   aoMedirRodape,
   ilustracao,
   subtitulo,
+  focarTituloAoMontar = false,
   children,
 }: {
   titulo: string;
+  /** Ao montar, leva o foco do leitor de tela ao título (no cabeçalho ou no `h1` da ilustração). */
+  focarTituloAoMontar?: boolean;
   onVoltar?: () => void;
   /**
    * V2 (quadro 02): ilustração no topo do conteúdo. Com ela, o título vira
@@ -276,12 +280,18 @@ export function Formulario({
   children: ReactNode;
 }) {
   const rolagem = useRef<ComponentRef<typeof ScrollView>>(null);
+  const refDoTitulo = useRef<ComponentRef<typeof Text>>(null);
+  useFocarQuando(refDoTitulo, Boolean(ilustracao) && focarTituloAoMontar);
   return (
     <Pagina>
       {ilustracao ? (
         <SoVoltar onVoltar={onVoltar} />
       ) : (
-        <Cabecalho titulo={titulo} onVoltar={onVoltar} />
+        <Cabecalho
+          titulo={titulo}
+          onVoltar={onVoltar}
+          focarTituloAoMontar={focarTituloAoMontar}
+        />
       )}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <ScrollView
@@ -301,6 +311,7 @@ export function Formulario({
                 >
                   {ilustracao}
                   <Text
+                    ref={refDoTitulo}
                     accessibilityRole="header"
                     style={[
                       estiloDeTexto('h1'),

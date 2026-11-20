@@ -1,6 +1,7 @@
 import type { Feather } from '@expo/vector-icons';
 import {
   type ComponentProps,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -39,6 +40,23 @@ export function useFoco(): {
   const aoFocar = useCallback(() => setFocado(true), []);
   const aoDesfocar = useCallback(() => setFocado(false), []);
   return { focado, aoFocar, aoDesfocar };
+}
+
+/**
+ * Leva o foco do leitor de tela ao elemento quando `ativo` passa a valer (ao
+ * montar, se já vale) e de novo a cada `chave` nova enquanto vale (ex.: outro erro).
+ */
+export function useFocarQuando(
+  ref: RefObject<unknown>,
+  ativo: boolean,
+  chave: unknown = null,
+): void {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `chave` nova (ex.: outro erro) repete o foco de propósito.
+  useEffect(() => {
+    if (!ativo || !ref.current) return;
+    // API atual do RN (`setAccessibilityFocus` + `findNodeHandle` está obsoleta).
+    AccessibilityInfo.sendAccessibilityEvent(ref.current as never, 'focus');
+  }, [ativo, chave, ref]);
 }
 
 /** Segue a preferência "reduzir animações" do sistema. */

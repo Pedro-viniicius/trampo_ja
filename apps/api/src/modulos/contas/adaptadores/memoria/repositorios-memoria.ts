@@ -9,7 +9,11 @@ import {
   type ContaId,
   type DadosDaConta,
   ErroDeEmailDuplicado,
+  ErroDeIdentidadeDuplicada,
+  type IdentidadeExterna,
+  type IdentidadeExternaDaConta,
   type PartesExportadas,
+  type ProvedorDeIdentidade,
   type RepositorioDeContas,
   type RepositorioDeContasExcluidas,
   type RepositorioDeSessoes,
@@ -18,12 +22,26 @@ import {
   type SessaoInicial,
 } from '../../dominio/portas.js';
 
+interface IdentidadeGravada {
+  readonly contaId: ContaId;
+  readonly provedor: ProvedorDeIdentidade;
+  readonly sub: string;
+  readonly vinculadaEm: Date;
+}
+
+function chaveDaIdentidade(provedor: string, sub: string): string {
+  return `${provedor}\u0000${sub}`;
+}
+
 /**
  * Contas em memória, indexadas pelo e-mail normalizado (testes e BDD). A
  * sessão inicial do cadastro vai para `sessoes`, gravada junto com a conta.
+ * As identidades externas ficam indexadas por (`provedor`, `sub`), como a PK
+ * de `identidades_externas`.
  */
 export class RepositorioDeContasEmMemoria implements RepositorioDeContas {
   readonly #porEmail = new Map<string, Conta>();
+  readonly #identidades = new Map<string, IdentidadeGravada>();
   readonly #sessoes: RepositorioDeSessoesEmMemoria | undefined;
 
   constructor(sessoes?: RepositorioDeSessoesEmMemoria) {
@@ -71,13 +89,95 @@ export class RepositorioDeContasEmMemoria implements RepositorioDeContas {
     return this.#porEmail.has(email.valor);
   }
 
-  /** Apaga a conta pelo id; sem a conta, não faz nada (`DadosDaContaEmMemoria`). */
+  async buscarPorIdentidade(
+    provedor: ProvedorDeIdentidade,
+    sub: string,
+  ): Promise<Conta | null> {
+    const identidade = this.#identidades.get(chaveDaIdentidade(provedor, sub));
+    return identidade ? this.buscarPorId(identidade.contaId) : null;
+  }
+
+  /**
+   * Tudo ou nada, como a transação do Postgres, que grava a conta antes da
+   * identidade: confere o e-mail, depois a identidade, e só então grava as
+   * três sem `await` no meio.
+   */
+  async salvarComIdentidade(
+    conta: Conta,
+    identidade: IdentidadeExterna,
+    sessaoInicial: SessaoInicial,
+  ): Promise<void> {
+    if (this.#sessoes === undefined) {
+      throw new TypeError(
+        'RepositorioDeContasEmMemoria: sessão inicial sem repositório de sessões',
+      );
+    }
+    if (this.#porEmail.has(conta.email.valor)) {
+      throw new ErroDeEmailDuplicado();
+    }
+    const chave = chaveDaIdentidade(identidade.provedor, identidade.sub);
+    if (this.#identidades.has(chave)) {
+      throw new ErroDeIdentidadeDuplicada();
+    }
+    this.#sessoes.gravar(
+      sessaoInicial.tokenHash,
+      conta.id,
+      sessaoInicial.expiraEm,
+    );
+    this.#porEmail.set(conta.email.valor, conta);
+    this.#identidades.set(chave, {
+      contaId: conta.id,
+      provedor: identidade.provedor,
+      sub: identidade.sub,
+      vinculadaEm: conta.criadaEm,
+    });
+  }
+
+  async subDaConta(
+    contaId: ContaId,
+    provedor: ProvedorDeIdentidade,
+  ): Promise<string | null> {
+    for (const identidade of this.#identidades.values()) {
+      if (identidade.contaId === contaId && identidade.provedor === provedor) {
+        return identidade.sub;
+      }
+    }
+    return null;
+  }
+
+  async listarIdentidades(
+    contaId: ContaId,
+  ): Promise<IdentidadeExternaDaConta[]> {
+    return [...this.#identidades.values()]
+      .filter((identidade) => identidade.contaId === contaId)
+      .sort((a, b) => a.vinculadaEm.getTime() - b.vinculadaEm.getTime())
+      .map(({ provedor, sub, vinculadaEm }) => ({
+        provedor,
+        sub,
+        vinculadaEm: new Date(vinculadaEm.getTime()),
+      }));
+  }
+
+  /**
+   * Apaga a conta pelo id e as identidades externas dela; sem a conta, não
+   * faz nada (`DadosDaContaEmMemoria`).
+   */
   excluir(id: ContaId): void {
     for (const [chave, conta] of this.#porEmail) {
       if (conta.id === id) {
         this.#porEmail.delete(chave);
       }
     }
+    for (const [chave, identidade] of this.#identidades) {
+      if (identidade.contaId === id) {
+        this.#identidades.delete(chave);
+      }
+    }
+  }
+
+  /** Para os testes: quantas identidades externas estão gravadas. */
+  get quantidadeDeIdentidades(): number {
+    return this.#identidades.size;
   }
 
   /** Para os testes: quantas contas foram gravadas. */

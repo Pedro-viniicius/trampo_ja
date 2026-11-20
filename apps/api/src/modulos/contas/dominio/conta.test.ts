@@ -59,6 +59,25 @@ describe('Conta', () => {
     ).toThrow(TypeError);
   });
 
+  it('aceita a conta sem senha (só-Google, D81), mas não hash vazio nem ausente', () => {
+    const email = Email.criar('maria@exemplo.com');
+    const conta = Conta.criar({
+      email,
+      senhaHash: null,
+      criadaEm: new Date('2026-10-20T12:00:00.000Z'),
+    });
+
+    expect(conta.senhaHash).toBeNull();
+    expect(JSON.stringify({ conta })).not.toContain('senhaHash');
+    expect(() =>
+      Conta.criar({
+        email,
+        senhaHash: undefined as unknown as null,
+        criadaEm: new Date(),
+      }),
+    ).toThrow(TypeError);
+  });
+
   it('CA15 — JSON da conta omite o e-mail e o hash da senha', () => {
     const conta = novaConta();
     const json = JSON.stringify({ conta });

@@ -11,6 +11,7 @@ import {
 import { texto as estiloDeTexto } from '../tema/texto';
 import { cores, espaco, raio } from '../tema/tokens';
 import { textos } from '../textos/pt-BR';
+import { AcessoComGoogle, googleOcupado } from './AcessoComGoogle';
 import { FocarPrimeiroErro, Formulario } from './base';
 import type { ModoDoApp, PropsDeCadastro } from './tipos';
 
@@ -31,13 +32,15 @@ export function Cadastro({
   onVoltar,
   objetivo = null,
   onEscolherObjetivo,
+  ...google
 }: PropsDeCadastro) {
   const refEmail = useRef<ComponentRef<typeof TextInput>>(null);
   const refSenha = useRef<ComponentRef<typeof TextInput>>(null);
   // CA75: com a escolha de objetivo, criar a conta exige escolher antes.
   const faltaObjetivo = Boolean(onEscolherObjetivo) && objetivo === null;
+  const ocupadoComGoogle = googleOcupado(google);
   const enviar = () => {
-    if (!enviando && !faltaObjetivo) onCriarConta();
+    if (!enviando && !faltaObjetivo && !ocupadoComGoogle) onCriarConta();
   };
 
   return (
@@ -53,7 +56,7 @@ export function Cadastro({
             tamanho="grande"
             textoCarregando={textos.cadastro.criando}
             carregando={enviando}
-            desabilitado={faltaObjetivo}
+            desabilitado={faltaObjetivo || ocupadoComGoogle}
             onPress={enviar}
           />
           {faltaObjetivo ? (
@@ -75,6 +78,12 @@ export function Cadastro({
           onEscolher={onEscolherObjetivo}
         />
       ) : null}
+      {/* O Google não espera o objetivo: a escolha segue para a tela Falta pouco. */}
+      <AcessoComGoogle
+        {...google}
+        semConexao={semConexao}
+        outraAcaoEmAndamento={enviando}
+      />
       <CampoDeTexto
         rotulo={textos.cadastro.email}
         tipo="email"
@@ -113,7 +122,7 @@ export function Cadastro({
 }
 
 /** Frase completa para o leitor de tela; os links ficam em uma linha abaixo. */
-function TextoDeAceite({
+export function TextoDeAceite({
   onTermos,
   onPolitica,
 }: {
@@ -171,7 +180,7 @@ const OBJETIVOS: readonly {
  * "Qual é o seu objetivo principal?" (quadro 03): dois cartões de escolha
  * única. Define só o modo inicial; a dica diz que dá para alternar no perfil.
  */
-function EscolhaDeObjetivo({
+export function EscolhaDeObjetivo({
   objetivo,
   onEscolher,
 }: {

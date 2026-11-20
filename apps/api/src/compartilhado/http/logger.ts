@@ -8,8 +8,8 @@ import {
 /**
  * Logger da API: as opções do pino que o Fastify cria (`criarServidor`).
  *
- * Regra de LGPD (CA15): nenhum log traz e-mail, senha, telefone, nome, o token
- * nem os textos livres do usuário (cidade, descrição, habilidades, mensagem).
+ * Regra de LGPD (CA15, CA104): nenhum log traz e-mail, senha, telefone, nome,
+ * o token, o ID token do Google, o `sub` da conta Google nem os textos livres do usuário (cidade, descrição, habilidades, mensagem).
  * São três defesas, porque cada uma cobre um buraco da outra:
  * 1. `redact` troca por `[redigido]` as chaves sensíveis em qualquer objeto logado
  *    (`req`, `body`, `headers`, `err`…), até `PROFUNDIDADE_DO_REDACT` níveis.
@@ -34,6 +34,11 @@ export const CHAVES_SENSIVEIS = [
   'nome',
   'telefone',
   'token',
+  // ID token do Google (corpo de `POST /sessoes/google` e da reautenticação)
+  // e o identificador da conta Google, que é dado pessoal (CA104).
+  'idToken',
+  'idTokenGoogle',
+  'sub',
   'cidade',
   'descricao',
   'habilidades',

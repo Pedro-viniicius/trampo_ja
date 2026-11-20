@@ -197,8 +197,8 @@ describe('CA21 — conteúdo previsto (D25 a D28)', () => {
     expect(texto).toContain('Encerramento da conta');
   });
 
-  it('cada documento tem a sua versão: a política (V2b) não é anterior aos termos', () => {
-    expect(politicaDePrivacidade.versao).toBe('2026-11-13');
+  it('cada documento tem a sua versão: a política (login com Google) não é anterior aos termos', () => {
+    expect(politicaDePrivacidade.versao).toBe('2026-11-19');
     expect(politicaDePrivacidade.versao >= termosDeUso.versao).toBe(true);
   });
 });

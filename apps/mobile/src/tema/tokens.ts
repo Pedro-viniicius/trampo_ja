@@ -109,6 +109,16 @@ export const cores = {
   /** anel de foco: 2 px com 2 px de afastamento. */
   foco: azul[500],
   branco: '#FFFFFF',
+  /**
+   * Botão "Continuar com Google" (D85): tema claro da diretriz de marca do Google,
+   * com o pressionado do tema neutro. Só o `BotaoDoGoogle` usa; não é cor da marca do app.
+   */
+  google: {
+    fundo: '#FFFFFF',
+    fundoPressionado: '#F2F2F2',
+    borda: '#747775',
+    texto: '#1F1F1F',
+  },
 } as const;
 
 /** Ângulo dos gradientes (graus). */

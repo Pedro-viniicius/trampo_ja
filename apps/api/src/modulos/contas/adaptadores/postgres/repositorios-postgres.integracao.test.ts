@@ -11,6 +11,10 @@ import {
   up as up0008,
 } from '../../../../../migracoes/0008_tentativas_de_entrada.js';
 import {
+  down as down0010,
+  up as up0010,
+} from '../../../../../migracoes/0010_identidades_externas.js';
+import {
   bancoDeTeste,
   truncarTabelas,
 } from '../../../../../test/banco-teste.js';
@@ -19,6 +23,7 @@ import { RelogioFixo } from '../../../../compartilhado/dominio/relogio.js';
 import { criarLogger } from '../../../../compartilhado/http/logger.js';
 import { criarServidor } from '../../../../compartilhado/http/servidor.js';
 import {
+  criarCasosDeUsoDeContas,
   ESPERA_DA_LAPIDE_MS,
   SESSOES_POR_LOTE,
 } from '../../aplicacao/casos-de-uso.js';
@@ -28,10 +33,15 @@ import { HasherScrypt } from '../../dominio/hasher.js';
 import {
   type DadosDaConta,
   ErroDeEmailDuplicado,
+  ErroDeIdentidadeDuplicada,
   type HasherDeSenha,
 } from '../../dominio/portas.js';
 import { criarModuloDeContas, type ModuloDeContas } from '../../index.js';
-import { PARTES_VAZIAS } from '../memoria/repositorios-memoria.js';
+import {
+  PARTES_VAZIAS,
+  RepositorioDeContasExcluidasEmMemoria,
+} from '../memoria/repositorios-memoria.js';
+import { VerificadorGoogleEmMemoria } from '../memoria/verificador-google-memoria.js';
 import {
   excluirRegistrosDaConta,
   RepositorioDeContasExcluidasPostgres,
@@ -97,6 +107,7 @@ describe('contas no Postgres', () => {
 
   beforeEach(async () => {
     await truncarTabelas([
+      'identidades_externas',
       'tentativas_de_entrada',
       'sessoes',
       'contas',
@@ -1076,13 +1087,16 @@ describe('contas no Postgres', () => {
         dbDaMigracao()
           .transaction()
           .execute(async (trx) => {
-            // A 0008 referencia `contas`: desce antes, como no migrador.
+            // A 0010 e a 0008 referenciam `contas`: descem antes, como no
+            // migrador.
+            await down0010(trx);
             await down0008(trx);
             await down(trx);
             expect(await tabelasExistem(trx)).toEqual([]);
             await up(trx);
             expect(await tabelasExistem(trx)).toEqual(['contas', 'sessoes']);
             await up0008(trx);
+            await up0010(trx);
             throw desfazer;
           }),
       );
@@ -1420,6 +1434,360 @@ describe('contas no Postgres', () => {
       } finally {
         await app.close();
       }
+    });
+  });
+
+  describe('identidades externas (login com Google, migração 0010)', () => {
+    const SUB = '109876543210987654321';
+    const inicial = (nome: string) => ({
+      tokenHash: sha256(nome),
+      expiraEm: new Date(AGORA.getTime() + UM_DIA_MS),
+    });
+
+    function contaSemSenha(email = EMAIL): Conta {
+      return Conta.criar({
+        email: Email.criar(email),
+        senhaHash: null,
+        criadaEm: AGORA,
+      });
+    }
+
+    async function contar(
+      tabela: 'contas' | 'sessoes' | 'identidades_externas',
+    ): Promise<number> {
+      const { rows } = await sql<{ n: number }>`
+        select count(*)::int as n from ${sql.table(tabela)}`.execute(db());
+      return rows[0]?.n ?? -1;
+    }
+
+    it('CA100 — salvarComIdentidade grava a conta sem senha, a identidade e a sessão; a busca pelo sub, o sub da conta e a lista voltam', async () => {
+      const conta = contaSemSenha();
+
+      await contas.salvarComIdentidade(
+        conta,
+        { provedor: 'google', sub: SUB },
+        inicial('google-1'),
+      );
+
+      const lida = await contas.buscarPorIdentidade('google', SUB);
+      expect(lida?.id).toBe(conta.id);
+      expect(lida?.email.valor).toBe(EMAIL);
+      expect(lida?.senhaHash).toBeNull();
+      expect((await contas.buscarPorId(conta.id))?.senhaHash).toBeNull();
+      expect(await contas.subDaConta(conta.id, 'google')).toBe(SUB);
+      expect(await contas.listarIdentidades(conta.id)).toEqual([
+        { provedor: 'google', sub: SUB, vinculadaEm: AGORA },
+      ]);
+      expect(
+        await sessoes.buscarContaIdPorTokenHash(sha256('google-1'), AGORA),
+      ).toBe(conta.id);
+    });
+
+    it('sem identidade: busca, sub e lista vazios; id fora do formato não chega ao banco', async () => {
+      const comSenha = novaConta();
+      await contas.salvar(comSenha);
+
+      expect(await contas.buscarPorIdentidade('google', SUB)).toBeNull();
+      expect(await contas.subDaConta(comSenha.id, 'google')).toBeNull();
+      expect(await contas.listarIdentidades(comSenha.id)).toEqual([]);
+      for (const invalido of ['nao-e-uuid', '', "' or 1=1"]) {
+        expect(await contas.subDaConta(invalido, 'google')).toBeNull();
+        expect(await contas.listarIdentidades(invalido)).toEqual([]);
+      }
+    });
+
+    it('CA102 — e-mail já usado: ErroDeEmailDuplicado sem cause, e nada fica (nem identidade nem sessão); a conta existente não ganha identidade', async () => {
+      const comSenha = novaConta();
+      await contas.salvar(comSenha);
+
+      const erro = await erroDe(
+        contas.salvarComIdentidade(
+          contaSemSenha(' Maria.Silva@EXEMPLO.com'),
+          { provedor: 'google', sub: SUB },
+          inicial('google-1'),
+        ),
+      );
+
+      expect(erro).toBeInstanceOf(ErroDeEmailDuplicado);
+      expect((erro as Error).cause).toBeUndefined();
+      expect(await contar('contas')).toBe(1);
+      expect(await contar('identidades_externas')).toBe(0);
+      expect(await contar('sessoes')).toBe(0);
+      expect(await contas.subDaConta(comSenha.id, 'google')).toBeNull();
+    });
+
+    it('CA108 — identidade já gravada (outro e-mail): ErroDeIdentidadeDuplicada sem o sub nem o erro do driver, e nada fica', async () => {
+      await contas.salvarComIdentidade(
+        contaSemSenha(),
+        { provedor: 'google', sub: SUB },
+        inicial('google-1'),
+      );
+
+      const erro = await erroDe(
+        contas.salvarComIdentidade(
+          contaSemSenha('maria.nova@exemplo.com'),
+          { provedor: 'google', sub: SUB },
+          inicial('google-2'),
+        ),
+      );
+
+      expect(erro).toBeInstanceOf(ErroDeIdentidadeDuplicada);
+      const duplicada = erro as ErroDeIdentidadeDuplicada;
+      expect(duplicada.cause).toBeUndefined();
+      expect(Object.keys(duplicada)).toEqual(['name']);
+      for (const texto of [
+        duplicada.message,
+        JSON.stringify(duplicada),
+        duplicada.stack ?? '',
+      ]) {
+        expect(texto).not.toContain(SUB);
+        expect(texto).not.toContain('maria');
+      }
+      expect(await contar('contas')).toBe(1);
+      expect(await contar('identidades_externas')).toBe(1);
+      expect(await contar('sessoes')).toBe(1);
+    });
+
+    it('CA108 — duas gravações simultâneas do mesmo sub no pool real: uma grava e a outra recebe um erro de duplicidade do domínio', async () => {
+      const resultados = await Promise.allSettled([
+        contas.salvarComIdentidade(
+          contaSemSenha(),
+          { provedor: 'google', sub: SUB },
+          inicial('google-1'),
+        ),
+        contas.salvarComIdentidade(
+          contaSemSenha(),
+          { provedor: 'google', sub: SUB },
+          inicial('google-2'),
+        ),
+      ]);
+
+      expect(resultados.filter((r) => r.status === 'fulfilled')).toHaveLength(
+        1,
+      );
+      const recusa = resultados.find((r) => r.status === 'rejected');
+      expect(
+        recusa?.reason instanceof ErroDeEmailDuplicado ||
+          recusa?.reason instanceof ErroDeIdentidadeDuplicada,
+      ).toBe(true);
+      expect(await contar('contas')).toBe(1);
+      expect(await contar('identidades_externas')).toBe(1);
+    });
+
+    it('CA108 — duas primeiras entradas simultâneas nos casos de uso com o Postgres: uma conta só, e as duas sessões são dela', async () => {
+      const relogio = new RelogioFixo(AGORA);
+      const google = new VerificadorGoogleEmMemoria(relogio);
+      google.registrar('token-a', {
+        sub: SUB,
+        email: EMAIL,
+        emailVerificado: true,
+        emitidoEm: AGORA,
+      });
+      // As duas só gravam depois de as duas chegarem à gravação.
+      const base = new RepositorioDeContasPostgres(db());
+      let chegaram = 0;
+      let liberar = () => {};
+      const barreira = new Promise<void>((resolver) => {
+        liberar = resolver;
+      });
+      const salvarComBarreira = async (
+        ...args: Parameters<RepositorioDeContasPostgres['salvarComIdentidade']>
+      ) => {
+        chegaram += 1;
+        if (chegaram >= 2) {
+          liberar();
+        }
+        await barreira;
+        return base.salvarComIdentidade(...args);
+      };
+      // Os métodos de `base` usam campos privados: chamados nela mesma.
+      const comBarreira = new Proxy(base, {
+        get: (alvo, chave) => {
+          if (chave === 'salvarComIdentidade') {
+            return salvarComBarreira;
+          }
+          const valor: unknown = Reflect.get(alvo, chave);
+          return typeof valor === 'function' ? valor.bind(alvo) : valor;
+        },
+      });
+      const casos = criarCasosDeUsoDeContas({
+        contas: comBarreira,
+        sessoes,
+        contasExcluidas: new RepositorioDeContasExcluidasEmMemoria(),
+        tentativasDeEntrada: new RepositorioDeTentativasDeEntradaPostgres(db()),
+        hasher: new HasherScrypt({ N: 2 ** 4, r: 8, p: 1 }),
+        relogio,
+        dadosDaConta: {
+          excluirTudo: async () => undefined,
+          coletarDosOutrosModulos: async () => PARTES_VAZIAS,
+          medirDosOutrosModulos: async () => 0,
+        },
+        verificadorGoogle: google,
+      });
+
+      const [a, b] = await Promise.all([
+        casos.entrarComGoogle({ idToken: 'token-a', aceiteDosTermos: true }),
+        casos.entrarComGoogle({ idToken: 'token-a', aceiteDosTermos: true }),
+      ]);
+
+      expect(chegaram).toBe(2);
+      expect([a.criada, b.criada].sort()).toEqual([false, true]);
+      expect(await contar('contas')).toBe(1);
+      expect(await contar('identidades_externas')).toBe(1);
+      const contaA = await casos.validarSessao(a.token);
+      expect(contaA).not.toBeNull();
+      expect(await casos.validarSessao(b.token)).toBe(contaA);
+    });
+
+    it('o banco recusa provedor fora da lista, sub vazio ou acima de 255 (check) e uma segunda identidade Google na mesma conta (unique)', async () => {
+      const conta = contaSemSenha();
+      await contas.salvarComIdentidade(
+        conta,
+        { provedor: 'google', sub: SUB },
+        inicial('google-1'),
+      );
+      const inserir = (provedor: string, sub: string) =>
+        erroDe(
+          db()
+            .insertInto('identidades_externas')
+            .values({ conta_id: conta.id, provedor, sub, criada_em: AGORA })
+            .execute(),
+        );
+
+      expect(await inserir('apple', 'x')).toMatchObject({ code: '23514' });
+      expect(await inserir('google', '')).toMatchObject({ code: '23514' });
+      expect(await inserir('google', '1'.repeat(256))).toMatchObject({
+        code: '23514',
+      });
+      expect(await inserir('google', 'outro-sub')).toMatchObject({
+        code: '23505',
+        constraint: 'identidades_externas_conta_provedor_key',
+      });
+      const { rows } = await sql<{ nome: string }>`
+        select indexname as nome from pg_indexes
+        where tablename = 'identidades_externas' order by indexname`.execute(
+        db(),
+      );
+      expect(rows.map((r) => r.nome)).toEqual([
+        'identidades_externas_conta_id_idx',
+        'identidades_externas_conta_provedor_key',
+        'identidades_externas_pkey',
+      ]);
+    });
+
+    it('CA104 — excluirRegistrosDaConta apaga a identidade da conta na mesma transação e deixa a da outra', async () => {
+      const alvo = contaSemSenha();
+      const outra = contaSemSenha('outra.pessoa@exemplo.com');
+      await contas.salvarComIdentidade(
+        alvo,
+        { provedor: 'google', sub: SUB },
+        inicial('alvo'),
+      );
+      await contas.salvarComIdentidade(
+        outra,
+        { provedor: 'google', sub: 'sub-da-outra' },
+        inicial('outra'),
+      );
+
+      await db()
+        .transaction()
+        .execute((trx) => excluirRegistrosDaConta(trx, alvo.id, AGORA));
+
+      expect(await contas.buscarPorIdentidade('google', SUB)).toBeNull();
+      expect(await contas.listarIdentidades(alvo.id)).toEqual([]);
+      expect(await contas.subDaConta(outra.id, 'google')).toBe('sub-da-outra');
+      expect(await contar('identidades_externas')).toBe(1);
+    });
+
+    describe('migração 0010', () => {
+      async function estado(conexao: Kysely<unknown>) {
+        const { rows } = await sql<{ tabela: string | null; nula: string }>`
+          select to_regclass('identidades_externas')::text as tabela,
+            (select is_nullable from information_schema.columns
+              where table_schema = current_schema() and table_name = 'contas'
+                and column_name = 'senha_hash') as nula`.execute(conexao);
+        return rows[0];
+      }
+
+      it.each([
+        [
+          'conta sem senha',
+          async () => {
+            await db()
+              .insertInto('contas')
+              .values({
+                id: randomUUID(),
+                email: EMAIL,
+                senha_hash: null,
+                criada_em: AGORA,
+              })
+              .execute();
+          },
+        ],
+        [
+          'identidade numa conta com senha',
+          async () => {
+            const conta = novaConta();
+            await contas.salvar(conta);
+            await db()
+              .insertInto('identidades_externas')
+              .values({
+                conta_id: conta.id,
+                provedor: 'google',
+                sub: SUB,
+                criada_em: AGORA,
+              })
+              .execute();
+          },
+        ],
+      ])(
+        'com %s, o down aborta com MIGRACAO_0010_COM_DADOS (mensagem fixa, sem valor de linha) e não muda nada',
+        async (_caso, preparar) => {
+          await preparar();
+
+          const erro = await erroDe(
+            dbDaMigracao()
+              .transaction()
+              .execute((trx) => down0010(trx)),
+          );
+
+          expect(erro).toMatchObject({ code: 'MIGRACAO_0010_COM_DADOS' });
+          const mensagem = (erro as Error).message;
+          expect(mensagem).toMatch(/^0010: /);
+          expect(mensagem).not.toContain(SUB);
+          expect(mensagem).not.toContain(EMAIL);
+          expect(await estado(dbDaMigracao())).toEqual({
+            tabela: 'identidades_externas',
+            nula: 'YES',
+          });
+        },
+      );
+
+      it('sem dados, o down remove a tabela e volta o NOT NULL, e o up refaz (desfeito no fim); fora de transação, abre a própria', async () => {
+        await contas.salvar(novaConta());
+        const desfazer = new Error('desfazer');
+
+        const erro = await erroDe(
+          dbDaMigracao()
+            .transaction()
+            .execute(async (trx) => {
+              await down0010(trx);
+              expect(await estado(trx)).toEqual({ tabela: null, nula: 'NO' });
+              await up0010(trx);
+              expect(await estado(trx)).toEqual({
+                tabela: 'identidades_externas',
+                nula: 'YES',
+              });
+              throw desfazer;
+            }),
+        );
+
+        expect(erro).toBe(desfazer);
+        expect(await estado(dbDaMigracao())).toEqual({
+          tabela: 'identidades_externas',
+          nula: 'YES',
+        });
+      });
     });
   });
 });

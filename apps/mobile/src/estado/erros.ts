@@ -12,6 +12,8 @@ export type Formulario =
   | 'trampo'
   | 'servico'
   | 'candidatura'
+  /** Entrar ou criar conta com Google (`POST /sessoes/google`, ADR-012). */
+  | 'google'
   | 'nenhum';
 
 /**
@@ -47,6 +49,8 @@ const CAMPOS_DO_FORMULARIO: Record<Formulario, readonly string[]> = {
   ],
   servico: ['titulo', 'descricao', 'categoria', 'cidade', 'precoBaseCentavos'],
   candidatura: ['mensagem', 'valorPropostoCentavos'],
+  // O corpo é só o ID token: nenhum campo é da pessoa.
+  google: [],
   nenhum: [],
 };
 
@@ -168,15 +172,35 @@ const CONFLITOS: ReadonlyMap<string, ChaveDeErro> = new Map<
   ['exportacao_grande', 'exportacao_grande'],
 ]);
 
+/**
+ * 409 que muda de texto no login com Google: o e-mail já tem conta (com
+ * senha), e não há vínculo automático (D78, CA102).
+ */
+const CONFLITOS_DO_GOOGLE: ReadonlyMap<string, ChaveDeErro> = new Map<
+  string,
+  ChaveDeErro
+>([['email_em_uso', 'email_com_senha']]);
+
+/** 503 com código conhecido -> chave. Outro 503 -> `erro_servidor`. */
+const INDISPONIVEIS: ReadonlyMap<string, ChaveDeErro> = new Map<
+  string,
+  ChaveDeErro
+>([
+  ['google_indisponivel', 'google_indisponivel'],
+  ['google_nao_configurado', 'google_nao_configurado'],
+]);
+
 const SERVIDOR: ErroTraduzido = { geral: 'erro_servidor', campos: {} };
 
 /**
- * Formulários de acesso, em que o 429 é o limite de tentativas de senha
- * (`muitas_tentativas`). Nos demais, é o limite de ações por conta (D29).
+ * Formulários de acesso, em que o 429 é o limite de tentativas de entrada
+ * (`muitas_tentativas`; no Google, o limite por IP, CA107). Nos demais, é o
+ * limite de ações por conta (D29).
  */
 const FORMULARIOS_DE_ACESSO: ReadonlySet<Formulario> = new Set<Formulario>([
   'entrar',
   'cadastro',
+  'google',
 ]);
 
 /** 403 com código conhecido -> chave. Outro 403 -> `erro_servidor`. */
@@ -186,6 +210,10 @@ const PROIBIDOS: ReadonlyMap<string, ChaveDeErro> = new Map<
 >([
   ['sem_vinculo', 'sem_vinculo'],
   ['senha_incorreta', 'senha_incorreta'],
+  // Login com Google: e-mail da conta Google não verificado (CA101) e
+  // confirmação de exclusão ou exportação com outra conta (CA103).
+  ['email_nao_verificado', 'email_nao_verificado'],
+  ['google_nao_confere', 'google_nao_confere'],
 ]);
 
 /**
@@ -194,7 +222,8 @@ const PROIBIDOS: ReadonlyMap<string, ChaveDeErro> = new Map<
  * corpo, a URL nem o que a pessoa digitou (CA15).
  *
  * - `ErroDeRede` -> `sem_conexao`.
- * - 401 `credenciais_invalidas` -> `credenciais_invalidas`; outro 401 ->
+ * - 401 `credenciais_invalidas` -> `credenciais_invalidas`; 401
+ *   `token_google_invalido` -> `token_google_invalido`; outro 401 ->
  *   `sessao_expirada`.
  * - 409 com código conhecido (`email_em_uso`, `perfil_incompleto`,
  *   `autor_nao_pode_candidatar`, `candidatura_duplicada`, `trampo_nao_aberto`,
@@ -202,14 +231,19 @@ const PROIBIDOS: ReadonlyMap<string, ChaveDeErro> = new Map<
  *   `trampo_nao_editavel`, `conversa_consigo_mesmo`, `exportacao_grande`,
  *   `avaliacao_ja_feita`, `trampo_nao_encerrado`, `favorito_invalido`,
  *   `limite_de_favoritos`)
- *   -> a chave de mesmo nome em `geral`; outro 409 -> `erro_servidor`.
+ *   -> a chave de mesmo nome em `geral`; outro 409 -> `erro_servidor`. No
+ *   formulário `google`, 409 `email_em_uso` -> `email_com_senha` (D78).
  * - 403 `sem_vinculo` (abrir conversa sem candidatura nem contratação) ->
  *   `sem_vinculo`; 403 `senha_incorreta` (excluir a conta, exportar os
- *   dados) -> `senha_incorreta`; outro 403 -> `erro_servidor`.
- * - 429 -> `muitas_tentativas` em `entrar` e `cadastro` (limite de
- *   tentativas de senha); em qualquer outro formulário, inclusive `nenhum`
+ *   dados) -> `senha_incorreta`; 403 `email_nao_verificado` e
+ *   `google_nao_confere` -> a chave de mesmo nome; outro 403 ->
+ *   `erro_servidor`.
+ * - 429 -> `muitas_tentativas` em `entrar`, `cadastro` e `google` (limite de
+ *   tentativas de entrada); em qualquer outro formulário, inclusive `nenhum`
  *   (busca, conversa, exclusão, exportação), `muitas_tentativas_acao`
  *   (limite de ações por conta, CA20).
+ * - 503 `google_indisponivel` e `google_nao_configurado` -> a chave de
+ *   mesmo nome; outro 503 -> `erro_servidor`.
  * - 404 -> `nao_encontrado`.
  * - 400 com campos conhecidos do `formulario` -> uma chave por campo;
  *   `habilidades.N` agrupa em `habilidades`.
@@ -233,10 +267,13 @@ export function chaveDoErro(
       return Object.keys(campos).length > 0 ? { campos } : SERVIDOR;
     }
     case 401:
+      if (erro.codigo === 'credenciais_invalidas') {
+        return { geral: 'credenciais_invalidas', campos: {} };
+      }
       return {
         geral:
-          erro.codigo === 'credenciais_invalidas'
-            ? 'credenciais_invalidas'
+          erro.codigo === 'token_google_invalido'
+            ? 'token_google_invalido'
             : 'sessao_expirada',
         campos: {},
       };
@@ -247,7 +284,10 @@ export function chaveDoErro(
     case 404:
       return { geral: 'nao_encontrado', campos: {} };
     case 409: {
-      const geral = CONFLITOS.get(erro.codigo);
+      const geral =
+        (formulario === 'google'
+          ? CONFLITOS_DO_GOOGLE.get(erro.codigo)
+          : undefined) ?? CONFLITOS.get(erro.codigo);
       return geral === undefined ? SERVIDOR : { geral, campos: {} };
     }
     case 429:
@@ -257,6 +297,10 @@ export function chaveDoErro(
           : 'muitas_tentativas_acao',
         campos: {},
       };
+    case 503: {
+      const geral = INDISPONIVEIS.get(erro.codigo);
+      return geral === undefined ? SERVIDOR : { geral, campos: {} };
+    }
     default:
       return SERVIDOR;
   }

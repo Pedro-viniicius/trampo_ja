@@ -8,6 +8,7 @@ export { Buscar } from './Buscar';
 export { Cadastro } from './Cadastro';
 export { CandidaturaEnviada } from './CandidaturaEnviada';
 export { CandidaturasRecebidas } from './CandidaturasRecebidas';
+export { ConcluirCadastroComGoogle } from './ConcluirCadastroComGoogle';
 export { ContaEPrivacidade } from './ContaEPrivacidade';
 export { Conversa } from './Conversa';
 export { DetalheDoServico } from './DetalheDoServico';

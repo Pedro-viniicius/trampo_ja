@@ -113,6 +113,37 @@ export const textos = {
     aceiteTermos: 'Termos de uso',
     aceitePolitica: 'Política de privacidade',
   },
+  // Login com Google (spec login-google): botão, separador e confirmação.
+  acessoGoogle: {
+    continuar: 'Continuar com Google',
+    confirmar: 'Confirmar com Google',
+    aguardando: 'Aguardando o Google…',
+    entrando: 'Entrando…',
+    dica: 'Abre a escolha da sua conta do Google',
+    separador: 'ou use seu e-mail',
+    semConexaoMotivo: 'Sem conexão. Conecte-se para entrar com Google.',
+  },
+  concluirCadastroGoogle: {
+    titulo: 'Falta pouco!',
+    /** Seguido do e-mail (em negrito) e de ponto final. */
+    antesDoEmail:
+      'Você vai criar sua conta no Trampo Já com a conta do Google ',
+    semEmail:
+      'Você vai criar sua conta no Trampo Já com a sua conta do Google.',
+    criarConta: 'Criar conta',
+    criando: 'Criando conta…',
+    cancelar: 'Cancelar',
+    semConexaoMotivo: 'Sem conexão. Conecte-se para criar a conta.',
+  },
+  confirmacaoGoogle: {
+    titulo: 'Confirme que é você',
+    texto: 'Escolha de novo a sua conta do Google para continuar.',
+    confirmado: (email: string): string => `Confirmado com Google: ${email}`,
+    confirmadoSemEmail: 'Confirmado com Google.',
+    motivo: 'Confirme com Google para continuar.',
+    indisponivel:
+      'A confirmação com Google não está disponível neste aparelho agora. Tente de novo mais tarde.',
+  },
   inicio: {
     saudacao: (nome: string): string => `Olá, ${nome}`,
     saudacaoSemNome: 'Olá!',
@@ -748,6 +779,8 @@ export const textos = {
       'Suas candidaturas.',
       'As mensagens que você enviou.',
     ],
+    /** Item a mais na lista, só para a conta que entra com Google (CA104). */
+    itemGoogle: 'O identificador da sua conta do Google.',
     formato:
       'O arquivo é em JSON, um formato de texto que outros programas leem.',
     aviso:
@@ -848,6 +881,21 @@ export const textos = {
     favorito_invalido: 'Não dá para favoritar você mesmo.',
     limite_de_favoritos:
       'Sua equipe favorita chegou a 200 pessoas. Tire alguém para adicionar outra.',
+    // Login com Google (D78, CA99 a CA106). Cancelar a escolha de conta não tem texto.
+    token_google_invalido:
+      'Não foi possível confirmar sua conta do Google. Tente de novo.',
+    email_nao_verificado:
+      'O e-mail desta conta do Google ainda não foi confirmado. Confirme o e-mail no Google ou use outra conta.',
+    email_com_senha:
+      'Este e-mail já tem conta com senha. Entre com e-mail e senha.',
+    google_nao_confere:
+      'Não foi possível confirmar com esta conta do Google. Confirme de novo, com a conta com que você entra no app.',
+    google_indisponivel:
+      'O Google não respondeu agora. Tente de novo em instantes.',
+    google_nao_configurado:
+      'O acesso com Google está fora do ar no momento. Tente de novo mais tarde.',
+    sem_play_services:
+      'Entrar com Google precisa do Google Play, que este aparelho não tem. Use seu e-mail e senha.',
   },
 } as const;
 

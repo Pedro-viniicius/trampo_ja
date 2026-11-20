@@ -18,7 +18,18 @@ export interface Credenciais {
   readonly senha: string;
 }
 
-/** Resposta de `POST /contas` e `POST /sessoes`. */
+/**
+ * Corpo de `POST /sessoes/google` (ADR-012). O `idToken` é o ID token que o
+ * SDK do Google devolveu: abre a conta, então nunca vai para log, estado,
+ * rota, `testID` nem secure-store (CA104). `aceiteDosTermos: true` só vai no
+ * reenvio depois do 409 `aceite_obrigatorio` (CA100).
+ */
+export interface EntradaComGoogle {
+  readonly idToken: string;
+  readonly aceiteDosTermos?: boolean;
+}
+
+/** Resposta de `POST /contas`, `POST /sessoes` e `POST /sessoes/google`. */
 export interface Sessao {
   readonly token: string;
 }
@@ -257,10 +268,26 @@ export interface MensagemEnviada {
   readonly enviadaEm: string;
 }
 
-/** Corpo de `POST /contas/eu/exclusao` e `POST /contas/eu/exportacao`. */
+/** Confirmação com a senha (contas com senha, D25 e D26). */
 export interface ConfirmacaoComSenha {
   readonly senha: string;
 }
+
+/**
+ * Confirmação com um ID token novo do Google (contas Google, D80): até
+ * 10 min e do mesmo `sub` da conta, senão 403 `google_nao_confere`.
+ */
+export interface ConfirmacaoComGoogle {
+  readonly idTokenGoogle: string;
+}
+
+/**
+ * Corpo de `POST /contas/eu/exclusao` e `POST /contas/eu/exportacao`: um
+ * dos dois meios, nunca os dois (CA103).
+ */
+export type ConfirmacaoDeIdentidade =
+  | ConfirmacaoComSenha
+  | ConfirmacaoComGoogle;
 
 /**
  * Resposta de `POST /contas/eu/exportacao` (200, `trampo-ja.exportacao.v1`).

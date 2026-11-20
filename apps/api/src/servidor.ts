@@ -25,6 +25,7 @@ import {
   carregarConfig,
   ErroDeConfiguracao,
 } from './config.js';
+import { criarVerificadorGoogleJose } from './modulos/contas/index.js';
 
 const SINAIS_DE_ENCERRAMENTO = ['SIGINT', 'SIGTERM'] as const;
 // Códigos do Node e do Postgres (ex.: EADDRINUSE, 28P01): sem texto livre.
@@ -46,6 +47,15 @@ async function iniciar(): Promise<void> {
       db,
       logger: criarLogger({ nivel: 'info' }),
       trustProxy: config.trustProxy,
+      // Só com `GOOGLE_CLIENT_IDS`: sem ele, o login com Google responde
+      // 503 e nada busca as chaves do Google (CA106).
+      ...(config.googleClientIds.length > 0
+        ? {
+            verificadorGoogle: criarVerificadorGoogleJose({
+              clientIds: config.googleClientIds,
+            }),
+          }
+        : {}),
     });
     await aplicacao.app.listen({ port: config.porta, host: '0.0.0.0' });
   } catch (erro) {

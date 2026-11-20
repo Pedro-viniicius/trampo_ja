@@ -5,6 +5,7 @@ import { Aviso, Botao, CampoDeTexto } from '../componentes';
 import { texto as estiloDeTexto } from '../tema/texto';
 import { cores, espaco } from '../tema/tokens';
 import { textos } from '../textos/pt-BR';
+import { AcessoComGoogle, googleOcupado } from './AcessoComGoogle';
 import { FocarPrimeiroErro, Formulario, IlustracaoDaMarca } from './base';
 import type { PropsDeEntrar } from './tipos';
 
@@ -21,11 +22,13 @@ export function Entrar({
   onEntrar,
   onIrParaCadastro,
   onVoltar,
+  ...google
 }: PropsDeEntrar) {
   const refEmail = useRef<ComponentRef<typeof TextInput>>(null);
   const refSenha = useRef<ComponentRef<typeof TextInput>>(null);
+  const ocupadoComGoogle = googleOcupado(google);
   const enviar = () => {
-    if (!enviando) onEntrar();
+    if (!enviando && !ocupadoComGoogle) onEntrar();
   };
 
   return (
@@ -41,6 +44,7 @@ export function Entrar({
           tamanho="grande"
           textoCarregando={textos.entrar.entrando}
           carregando={enviando}
+          desabilitado={ocupadoComGoogle}
           onPress={enviar}
         />
       }
@@ -52,6 +56,11 @@ export function Entrar({
         ]}
       />
       {erros.geral ? <Aviso variante="erro" texto={erros.geral} /> : null}
+      <AcessoComGoogle
+        {...google}
+        semConexao={semConexao}
+        outraAcaoEmAndamento={enviando}
+      />
       <CampoDeTexto
         rotulo={textos.entrar.email}
         tipo="email"

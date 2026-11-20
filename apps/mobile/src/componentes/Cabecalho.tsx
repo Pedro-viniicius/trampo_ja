@@ -1,10 +1,10 @@
-import type { ReactNode } from 'react';
+import { type ComponentRef, type ReactNode, useRef } from 'react';
 import { Text, View } from 'react-native';
 import { texto as estiloDeTexto } from '../tema/texto';
 import { cores, espaco, margemDaTela } from '../tema/tokens';
 import { textos } from '../textos/pt-BR';
 import { BotaoDeIcone } from './BotaoDeIcone';
-import { useMargensSeguras } from './utilitarios';
+import { useFocarQuando, useMargensSeguras } from './utilitarios';
 
 export type PropsDoCabecalho = {
   titulo: string;
@@ -17,6 +17,8 @@ export type PropsDoCabecalho = {
   direita?: ReactNode;
   /** Tela raiz de aba: título grande (`h1`) à esquerda, sem voltar. */
   raiz?: boolean;
+  /** Ao montar, leva o foco do leitor de tela ao título (ex.: "Falta pouco!"). */
+  focarTituloAoMontar?: boolean;
 };
 
 /**
@@ -30,8 +32,11 @@ export function Cabecalho({
   rotuloVoltar = textos.gerais.voltar,
   direita,
   raiz = false,
+  focarTituloAoMontar = false,
 }: PropsDoCabecalho) {
   const margens = useMargensSeguras();
+  const refDoTitulo = useRef<ComponentRef<typeof Text>>(null);
+  useFocarQuando(refDoTitulo, focarTituloAoMontar);
   const comVoltar = Boolean(onVoltar) && !raiz;
 
   return (
@@ -60,6 +65,7 @@ export function Cabecalho({
         ) : null}
         <View style={{ flex: 1 }}>
           <Text
+            ref={refDoTitulo}
             accessibilityRole="header"
             numberOfLines={2}
             style={[estiloDeTexto(raiz ? 'h1' : 'h2'), { color: cores.texto }]}

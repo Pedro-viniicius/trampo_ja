@@ -12,7 +12,7 @@ import {
 } from './avaliacoes';
 import { buscar, listarCategorias } from './busca';
 import { type ClienteHttp, criarCliente } from './cliente';
-import { cadastrar, entrar, sair } from './contas';
+import { cadastrar, entrar, entrarComGoogle, sair } from './contas';
 import { ErroDaApi } from './erros';
 import { obterMeuPerfil, obterPerfilPublico, salvarMeuPerfil } from './perfis';
 import { obterServico } from './servicos';
@@ -135,6 +135,34 @@ describe('contas (CA1, CA2)', () => {
     });
     expect(aoExpirar).not.toHaveBeenCalled();
     expect(JSON.stringify(erro)).not.toContain(SENHA);
+  });
+
+  it('entrarComGoogle faz POST /sessoes/google sem token e devolve o token (CA99)', async () => {
+    const { cliente, falso } = montar();
+    falso.responder('POST /sessoes/google', { corpo: { token: 'google' } });
+
+    await expect(
+      entrarComGoogle(cliente, { idToken: 'id-token' }),
+    ).resolves.toEqual({ token: 'google' });
+    expect(falso.ultima().url).toBe(`${URL_BASE}/sessoes/google`);
+    expect(falso.ultima().corpo).toEqual({ idToken: 'id-token' });
+    expect(falso.ultima().cabecalhos).not.toHaveProperty('authorization');
+  });
+
+  it('entrarComGoogle com token recusado lança token_google_invalido sem chamar aoExpirar', async () => {
+    const { cliente, falso, aoExpirar } = montar();
+    falso.responder('POST /sessoes/google', {
+      status: 401,
+      corpo: { erro: 'token_google_invalido' },
+    });
+
+    const erro = await capturar(entrarComGoogle(cliente, { idToken: 'id' }));
+
+    expect(erro).toMatchObject({
+      status: 401,
+      codigo: 'token_google_invalido',
+    });
+    expect(aoExpirar).not.toHaveBeenCalled();
   });
 
   it('sair faz DELETE /sessoes com o token e resolve com o 204', async () => {

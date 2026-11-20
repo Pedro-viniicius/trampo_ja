@@ -1,8 +1,8 @@
 # Termos de Uso — Trampo Já
 
-> **RASCUNHO — sujeito a revisão jurídica, não publicar.** Este texto é um rascunho de trabalho. Não é aconselhamento jurídico, não foi revisado por advogado e não vale como documento definitivo. Os trechos entre colchetes, como [NOME DO CONTROLADOR], [CPF/CNPJ], [E-MAIL DE CONTATO], [FORO] e [ENDEREÇO DE HOSPEDAGEM], ainda precisam ser preenchidos pelo responsável pelo app. A revisão jurídica deve confirmar, em especial, o foro, a limitação de responsabilidade e a aplicação do Código de Defesa do Consumidor. Versão 2026-10-22, redigida em 22 de outubro de 2026.
+> **RASCUNHO — sujeito a revisão jurídica, não publicar.** Este texto é um rascunho de trabalho. Não é aconselhamento jurídico, não foi revisado por advogado e não vale como documento definitivo. Os trechos entre colchetes, como [NOME DO CONTROLADOR], [CPF/CNPJ], [E-MAIL DE CONTATO], [FORO] e [ENDEREÇO DE HOSPEDAGEM], ainda precisam ser preenchidos pelo responsável pelo app. A revisão jurídica deve confirmar, em especial, o foro, a limitação de responsabilidade e a aplicação do Código de Defesa do Consumidor. Versão 2026-11-19, redigida em 22 de outubro de 2026 e atualizada em 19 de novembro de 2026 (login com Google).
 
-**Versão:** 2026-10-22
+**Versão:** 2026-11-19
 
 ## Sobre o Trampo Já e o aceite
 
@@ -14,7 +14,7 @@ Ao criar a conta, você concorda com estes termos e com a Política de Privacida
 
 Você precisa ter 18 anos ou mais e capacidade para assumir as obrigações destes termos. O aplicativo não é destinado a menores de idade.
 
-Você declara que os dados que informa são verdadeiros e se compromete a mantê-los atualizados. Cada conta é ligada a um e-mail. Você responde por tudo o que é feito com a sua conta, então mantenha a senha em sigilo e avise em [E-MAIL DE CONTATO] se achar que alguém a usou.
+Você declara que os dados que informa são verdadeiros e se compromete a mantê-los atualizados. Cada conta é ligada a um e-mail. Você responde por tudo o que é feito com a sua conta, então mantenha a senha em sigilo (ou, se entrou com o Google, o acesso à sua conta Google) e avise em [E-MAIL DE CONTATO] se achar que alguém a usou.
 
 ## Como o aplicativo funciona
 
@@ -60,7 +60,7 @@ O aplicativo é oferecido como está, sem promessa de funcionamento ininterrupto
 
 ## Encerramento da conta
 
-Você pode excluir a sua conta quando quiser, em Perfil, Conta e privacidade, informando a senha. A exclusão é imediata e definitiva, e apaga a conta, as sessões, o perfil, os anúncios, as candidaturas e as conversas, inclusive as mensagens da outra pessoa nas conversas de que você participa, como descrito na Política de Privacidade.
+Você pode excluir a sua conta quando quiser, em Perfil, Conta e privacidade, informando a senha ou, se você entrou com o Google, confirmando com o Google. A exclusão é imediata e definitiva, e apaga a conta, as sessões, o perfil, os anúncios, as candidaturas e as conversas, inclusive as mensagens da outra pessoa nas conversas de que você participa, como descrito na Política de Privacidade.
 
 Podemos suspender ou excluir uma conta que viole estes termos ou a lei, ou que coloque outras pessoas em risco, com ou sem aviso prévio, conforme a gravidade.
 

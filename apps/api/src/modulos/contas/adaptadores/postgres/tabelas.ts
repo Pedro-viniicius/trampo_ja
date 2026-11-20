@@ -5,7 +5,8 @@ export interface TabelaContas {
   id: string;
   /** Aparado e em minúsculas; único pela constraint `contas_email_key`. */
   email: string;
-  senha_hash: string;
+  /** `null` na conta só-Google (migração `0010_identidades_externas.ts`). */
+  senha_hash: string | null;
   criada_em: ColumnType<Date, Date, never>;
 }
 
@@ -37,10 +38,24 @@ export interface TabelaTentativasDeEntrada {
   tentativas: number;
 }
 
+/**
+ * Linha de `identidades_externas` (migração `0010_identidades_externas.ts`):
+ * a identidade do provedor (Google) da conta. PK `(provedor, sub)`, unique
+ * `(conta_id, provedor)` e FK para `contas` com `on delete cascade`. O `sub` é
+ * dado pessoal (CA104).
+ */
+export interface TabelaIdentidadesExternas {
+  conta_id: string;
+  provedor: string;
+  sub: string;
+  criada_em: ColumnType<Date, Date, never>;
+}
+
 /** Visão do banco que o módulo `contas` enxerga: só as próprias tabelas. */
 export interface TabelasDeContas {
   contas: TabelaContas;
   sessoes: TabelaSessoes;
   contas_excluidas: TabelaContasExcluidas;
   tentativas_de_entrada: TabelaTentativasDeEntrada;
+  identidades_externas: TabelaIdentidadesExternas;
 }

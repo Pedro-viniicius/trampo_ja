@@ -17,6 +17,11 @@ export interface Config {
    * de IPs/CIDRs confia só nesses proxies; `true` confia em qualquer um.
    */
   readonly trustProxy: string | boolean;
+  /**
+   * Client IDs do Google aceitos como `aud` do ID token (CA101). Lista vazia
+   * desliga o login com Google (CA106): a rota responde 503.
+   */
+  readonly googleClientIds: readonly string[];
 }
 
 type Ambiente = Readonly<Record<string, string | undefined>>;
@@ -258,6 +263,33 @@ export function lerTrustProxy(env: Ambiente = process.env): string | boolean {
   return itens.join(',');
 }
 
+// Formato do client ID OAuth do Google (Web e iOS): `<número>-<hash>.apps.googleusercontent.com`.
+const FORMATO_GOOGLE_CLIENT_ID =
+  /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/;
+
+/**
+ * Lê `GOOGLE_CLIENT_IDS`: os client IDs do Google (Web e iOS) separados por
+ * vírgula, cada um no formato `^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$`.
+ * Vazio ou ausente desliga o login com Google (CA106). Formato inválido
+ * derruba a partida sem repetir o valor. Itens repetidos saem uma vez só.
+ */
+export function lerGoogleClientIds(
+  env: Ambiente = process.env,
+): readonly string[] {
+  const valor = env.GOOGLE_CLIENT_IDS?.trim();
+  if (!valor) {
+    return [];
+  }
+  const itens = valor.split(',').map((item) => item.trim());
+  if (!itens.every((item) => FORMATO_GOOGLE_CLIENT_ID.test(item))) {
+    throw new ErroDeConfiguracao(
+      'GOOGLE_CLIENT_IDS',
+      'inválida: use client IDs do Google (<número>-<código>.apps.googleusercontent.com) separados por vírgula',
+    );
+  }
+  return [...new Set(itens)];
+}
+
 /**
  * `NODE_TLS_REJECT_UNAUTHORIZED=0` desliga, no processo inteiro, a conferência
  * do certificado que o `sslmode=verify-full` exige do banco remoto. Com banco
@@ -280,6 +312,7 @@ export function carregarConfig(env: Ambiente = process.env): Config {
     databaseUrl,
     porta: lerPorta(env),
     trustProxy: lerTrustProxy(env),
+    googleClientIds: lerGoogleClientIds(env),
   };
 }
 

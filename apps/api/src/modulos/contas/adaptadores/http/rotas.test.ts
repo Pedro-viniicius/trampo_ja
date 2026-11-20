@@ -25,6 +25,7 @@ import {
   RepositorioDeSessoesEmMemoria,
   RepositorioDeTentativasDeEntradaEmMemoria,
 } from '../memoria/repositorios-memoria.js';
+import { VerificadorGoogleEmMemoria } from '../memoria/verificador-google-memoria.js';
 import {
   criarRotasDeContas,
   type OpcoesDasRotasDeContas,
@@ -53,6 +54,8 @@ interface OpcoesDaMontagem {
   readonly semaforoDoScrypt?: Semaforo;
   /** Fila da coleta da exportação; padrão, a do processo. */
   readonly semaforoDaExportacao?: Semaforo;
+  /** Verificador do Google; sem ele, o login com Google fica desligado. */
+  readonly google?: (relogio: RelogioFixo) => VerificadorGoogleEmMemoria;
 }
 
 const AGORA = '2026-10-20T12:00:00.000Z';
@@ -85,6 +88,7 @@ function montar(opcoes: OpcoesDaMontagem = {}): Montagem {
     ...(opcoes.semaforoDaExportacao
       ? { semaforoDaExportacao: opcoes.semaforoDaExportacao }
       : {}),
+    ...(opcoes.google ? { verificadorGoogle: opcoes.google(relogio) } : {}),
   });
   const linhasDoLog: string[] = [];
   const app = criarServidor({
@@ -669,6 +673,7 @@ describe('rotas de contas (HTTP)', () => {
           { criadaEm: AGORA, expiraEm },
           { criadaEm: AGORA, expiraEm },
         ],
+        identidadesExternas: [],
         ...PARTES,
       });
       expect(m.dados.coletas).toEqual([contaId]);
@@ -720,6 +725,14 @@ describe('rotas de contas (HTTP)', () => {
           geradoEm: AGORA,
           conta: { id: 'c', email: EMAIL, criadaEm: AGORA, senhaHash: 'x' },
           sessoes: [{ criadaEm: AGORA, expiraEm: AGORA, tokenHash: 'y' }],
+          identidadesExternas: [
+            {
+              provedor: 'google',
+              sub: '1',
+              vinculadaEm: AGORA,
+              contaId: 'c',
+            },
+          ],
           ...PARTES,
           senhaHash: 'scrypt$1',
           tokens: ['z'],
@@ -732,6 +745,7 @@ describe('rotas de contas (HTTP)', () => {
           'geradoEm',
           'conta',
           'sessoes',
+          'identidadesExternas',
           'perfil',
           'trampos',
           'servicos',
@@ -743,6 +757,11 @@ describe('rotas de contas (HTTP)', () => {
         ]);
         expect(Object.keys(corpo.conta)).toEqual(['id', 'email', 'criadaEm']);
         expect(Object.keys(corpo.sessoes[0])).toEqual(['criadaEm', 'expiraEm']);
+        expect(Object.keys(corpo.identidadesExternas[0])).toEqual([
+          'provedor',
+          'sub',
+          'vinculadaEm',
+        ]);
       } finally {
         await prova.close();
       }
@@ -974,6 +993,12 @@ describe('rotas de contas (HTTP)', () => {
         buscarPorEmail: async () => null,
         buscarPorId: async () => null,
         existeEmail: async () => false,
+        buscarPorIdentidade: async () => null,
+        salvarComIdentidade: async () => {
+          throw erroDoDriver;
+        },
+        subDaConta: async () => null,
+        listarIdentidades: async () => [],
       };
       await m.app.close();
       m = montar({ contasSubstitutas: contasQueFalham });
@@ -1241,5 +1266,350 @@ describe('CA45 — fila do scrypt e da exportação (HTTP)', () => {
 
       expect(await status).toBe(200);
     });
+  });
+});
+
+describe('login com Google (HTTP)', () => {
+  const SUB = '109876543210987654321';
+  const ID_TOKEN = 'eyJhbGciOiJSUzI1NiJ9.id-token-da-maria.assinatura';
+  let google: VerificadorGoogleEmMemoria;
+  let m: Montagem;
+
+  function registrar(
+    idToken: string,
+    identidade: { sub?: string; email?: string; emailVerificado?: boolean },
+  ) {
+    google.registrar(idToken, {
+      sub: SUB,
+      email: EMAIL,
+      emailVerificado: true,
+      emitidoEm: new Date(AGORA),
+      ...identidade,
+    });
+  }
+
+  beforeEach(() => {
+    m = montar({
+      google: (relogio) => {
+        google = new VerificadorGoogleEmMemoria(relogio);
+        return google;
+      },
+    });
+    registrar(ID_TOKEN, {});
+  });
+
+  afterEach(async () => {
+    await m.app.close();
+  });
+
+  function entrarComGoogle(corpo: Record<string, unknown>) {
+    return m.app.inject({
+      method: 'POST',
+      url: '/sessoes/google',
+      payload: corpo,
+    });
+  }
+
+  async function contaGoogle(): Promise<{ token: string; contaId: string }> {
+    const { token } = (
+      await entrarComGoogle({ idToken: ID_TOKEN, aceiteDosTermos: true })
+    ).json();
+    return { token, contaId: (await m.casos.validarSessao(token)) ?? '' };
+  }
+
+  describe('POST /sessoes/google', () => {
+    it('CA100 — primeira entrada sem aceite: 409 aceite_obrigatorio; com aceite: 201 só com {token}; depois: 200 com outra sessão da mesma conta', async () => {
+      const semAceite = await entrarComGoogle({ idToken: ID_TOKEN });
+      expect(semAceite.statusCode).toBe(409);
+      expect(semAceite.json()).toEqual({ erro: 'aceite_obrigatorio' });
+      expect(m.contas.quantidade).toBe(0);
+
+      const criada = await entrarComGoogle({
+        idToken: ID_TOKEN,
+        aceiteDosTermos: true,
+      });
+      expect(criada.statusCode).toBe(201);
+      expect(Object.keys(criada.json())).toEqual(['token']);
+      const contaId = await m.casos.validarSessao(criada.json().token);
+      expect(contaId).not.toBeNull();
+
+      const seguinte = await entrarComGoogle({ idToken: ID_TOKEN });
+      expect(seguinte.statusCode).toBe(200);
+      expect(Object.keys(seguinte.json())).toEqual(['token']);
+      expect(seguinte.json().token).not.toBe(criada.json().token);
+      expect(await m.casos.validarSessao(seguinte.json().token)).toBe(contaId);
+    });
+
+    it('CA101 — token recusado pelo verificador: 401 token_google_invalido, sem dizer o motivo', async () => {
+      const resposta = await entrarComGoogle({
+        idToken: 'token-desconhecido',
+        aceiteDosTermos: true,
+      });
+
+      expect(resposta.statusCode).toBe(401);
+      expect(resposta.json()).toEqual({ erro: 'token_google_invalido' });
+    });
+
+    it('CA101 — e-mail não verificado: 403 email_nao_verificado', async () => {
+      registrar('token-nao-verificado', { emailVerificado: false });
+
+      const resposta = await entrarComGoogle({
+        idToken: 'token-nao-verificado',
+        aceiteDosTermos: true,
+      });
+
+      expect(resposta.statusCode).toBe(403);
+      expect(resposta.json()).toEqual({ erro: 'email_nao_verificado' });
+    });
+
+    it.each([
+      ['email vindo do app', { idToken: ID_TOKEN, email: EMAIL }],
+      ['sub vindo do app', { idToken: ID_TOKEN, sub: SUB }],
+      ['sem idToken', { aceiteDosTermos: true }],
+      ['idToken vazio', { idToken: '' }],
+      ['idToken que não é texto', { idToken: 123 }],
+      ['idToken acima de 4096', { idToken: 'a'.repeat(4097) }],
+      [
+        'aceite que não é booleano',
+        { idToken: ID_TOKEN, aceiteDosTermos: 'true' },
+      ],
+    ])(
+      'CA101 — corpo fechado (%s): 400 dados_invalidos, sem chamar o verificador',
+      async (_caso, corpo) => {
+        const resposta = await entrarComGoogle(corpo);
+
+        expect(resposta.statusCode).toBe(400);
+        expect(resposta.json().erro).toBe('dados_invalidos');
+        expect(google.pedidos).toEqual([]);
+        expect(m.contas.quantidade).toBe(0);
+      },
+    );
+
+    it('CA102 — e-mail de uma conta com senha: 409 email_em_uso e a conta não ganha identidade', async () => {
+      await m.app.inject({
+        method: 'POST',
+        url: '/contas',
+        payload: { email: EMAIL, senha: SENHA },
+      });
+
+      const resposta = await entrarComGoogle({
+        idToken: ID_TOKEN,
+        aceiteDosTermos: true,
+      });
+
+      expect(resposta.statusCode).toBe(409);
+      expect(resposta.json()).toEqual({ erro: 'email_em_uso' });
+      expect(m.contas.quantidadeDeIdentidades).toBe(0);
+    });
+
+    it('CA102 — POST /sessoes numa conta só-Google: 401 credenciais_invalidas', async () => {
+      await contaGoogle();
+
+      const resposta = await m.app.inject({
+        method: 'POST',
+        url: '/sessoes',
+        payload: { email: EMAIL, senha: SENHA },
+      });
+
+      expect(resposta.statusCode).toBe(401);
+      expect(resposta.json()).toEqual({ erro: 'credenciais_invalidas' });
+    });
+
+    it('CA107 — chaves do Google indisponíveis: 503 google_indisponivel com retry-after: 10', async () => {
+      google.falharCom('indisponivel');
+
+      const resposta = await entrarComGoogle({ idToken: ID_TOKEN });
+
+      expect(resposta.statusCode).toBe(503);
+      expect(resposta.json()).toEqual({ erro: 'google_indisponivel' });
+      expect(resposta.headers['retry-after']).toBe('10');
+    });
+
+    it('CA104 — o log da entrada, da recusa e da criação não traz o ID token, o sub nem o e-mail', async () => {
+      await entrarComGoogle({ idToken: 'token-desconhecido' });
+      await entrarComGoogle({ idToken: ID_TOKEN });
+      await entrarComGoogle({ idToken: ID_TOKEN, aceiteDosTermos: true });
+      await entrarComGoogle({ idToken: ID_TOKEN });
+
+      const log = m.linhasDoLog.join('\n');
+      expect(log).toContain('entrada com Google recusada');
+      for (const proibido of [ID_TOKEN, 'token-desconhecido', SUB, EMAIL]) {
+        expect(log).not.toContain(proibido);
+      }
+    });
+  });
+
+  describe('confirmação com Google na exclusão e na exportação (CA103)', () => {
+    it('CA103 — exclusão com idTokenGoogle do mesmo Google: 204 com no-store, a conta e a identidade somem', async () => {
+      const { token, contaId } = await contaGoogle();
+
+      const resposta = await m.app.inject({
+        method: 'POST',
+        url: '/contas/eu/exclusao',
+        headers: bearer(token),
+        payload: { idTokenGoogle: ID_TOKEN },
+      });
+
+      expect(resposta.statusCode).toBe(204);
+      expect(resposta.headers['cache-control']).toBe('no-store');
+      expect(m.dados.exclusoes).toEqual([contaId]);
+      expect(m.contas.quantidadeDeIdentidades).toBe(0);
+    });
+
+    it('CA103 — token de outro Google: 403 google_nao_confere (nunca 401), com no-store, e a sessão segue válida', async () => {
+      const { token, contaId } = await contaGoogle();
+      registrar('token-do-joao', { sub: '2', email: 'joao@exemplo.com' });
+
+      for (const url of ['/contas/eu/exclusao', '/contas/eu/exportacao']) {
+        const resposta = await m.app.inject({
+          method: 'POST',
+          url,
+          headers: bearer(token),
+          payload: { idTokenGoogle: 'token-do-joao' },
+        });
+
+        expect(resposta.statusCode).toBe(403);
+        expect(resposta.json()).toEqual({ erro: 'google_nao_confere' });
+        expect(resposta.headers['cache-control']).toBe('no-store');
+      }
+      expect(await m.casos.validarSessao(token)).toBe(contaId);
+      expect(m.dados.exclusoes).toEqual([]);
+    });
+
+    it('CA104 — exportação com idTokenGoogle: 200 com identidadesExternas no schema fechado', async () => {
+      const { token, contaId } = await contaGoogle();
+
+      const resposta = await m.app.inject({
+        method: 'POST',
+        url: '/contas/eu/exportacao',
+        headers: bearer(token),
+        payload: { idTokenGoogle: ID_TOKEN },
+      });
+
+      expect(resposta.statusCode).toBe(200);
+      const corpo = resposta.json();
+      expect(corpo.conta).toEqual({
+        id: contaId,
+        email: EMAIL,
+        criadaEm: AGORA,
+      });
+      expect(corpo.identidadesExternas).toEqual([
+        { provedor: 'google', sub: SUB, vinculadaEm: AGORA },
+      ]);
+    });
+
+    it.each([
+      [
+        'senha e idTokenGoogle juntos',
+        { senha: SENHA, idTokenGoogle: ID_TOKEN },
+      ],
+      ['idTokenGoogle que não é texto', { idTokenGoogle: 1 }],
+      ['idTokenGoogle acima de 4096', { idTokenGoogle: 'a'.repeat(4097) }],
+      ['idTokenGoogle nulo', { idTokenGoogle: null }],
+      ['chave extra', { idToken: ID_TOKEN }],
+    ])(
+      'CA103 — corpo da confirmação inválido (%s): 400, sem excluir',
+      async (_caso, payload) => {
+        const { token } = await contaGoogle();
+
+        const resposta = await m.app.inject({
+          method: 'POST',
+          url: '/contas/eu/exclusao',
+          headers: bearer(token),
+          payload,
+        });
+
+        expect(resposta.statusCode).toBe(400);
+        expect(resposta.json().erro).toBe('dados_invalidos');
+        expect(m.dados.exclusoes).toEqual([]);
+      },
+    );
+
+    it('CA103 — senha numa conta só-Google: 403 senha_incorreta', async () => {
+      const { token } = await contaGoogle();
+
+      const resposta = await m.app.inject({
+        method: 'POST',
+        url: '/contas/eu/exclusao',
+        headers: bearer(token),
+        payload: { senha: SENHA },
+      });
+
+      expect(resposta.statusCode).toBe(403);
+      expect(resposta.json()).toEqual({ erro: 'senha_incorreta' });
+    });
+
+    it('CA104 — a confirmação com Google não registra o token nem o sub no log', async () => {
+      const { token } = await contaGoogle();
+      registrar('token-do-joao', { sub: '2', email: 'joao@exemplo.com' });
+      await m.app.inject({
+        method: 'POST',
+        url: '/contas/eu/exportacao',
+        headers: bearer(token),
+        payload: { idTokenGoogle: 'token-do-joao' },
+      });
+      await m.app.inject({
+        method: 'POST',
+        url: '/contas/eu/exportacao',
+        headers: bearer(token),
+        payload: { idTokenGoogle: ID_TOKEN },
+      });
+
+      const log = m.linhasDoLog.join('\n');
+      for (const proibido of [ID_TOKEN, 'token-do-joao', SUB, EMAIL, token]) {
+        expect(log).not.toContain(proibido);
+      }
+    });
+  });
+});
+
+describe('CA106 — sem verificador do Google (HTTP)', () => {
+  let m: Montagem;
+
+  beforeEach(() => {
+    m = montar();
+  });
+
+  afterEach(async () => {
+    await m.app.close();
+  });
+
+  it('POST /sessoes/google responde 503 google_nao_configurado com retry-after: 300', async () => {
+    const resposta = await m.app.inject({
+      method: 'POST',
+      url: '/sessoes/google',
+      payload: { idToken: 'qualquer', aceiteDosTermos: true },
+    });
+
+    expect(resposta.statusCode).toBe(503);
+    expect(resposta.json()).toEqual({ erro: 'google_nao_configurado' });
+    expect(resposta.headers['retry-after']).toBe('300');
+  });
+
+  it('a confirmação com Google responde 503 google_nao_configurado e a senha segue funcionando', async () => {
+    const { token } = (
+      await m.app.inject({
+        method: 'POST',
+        url: '/contas',
+        payload: { email: EMAIL, senha: SENHA },
+      })
+    ).json();
+
+    const comGoogle = await m.app.inject({
+      method: 'POST',
+      url: '/contas/eu/exclusao',
+      headers: bearer(token),
+      payload: { idTokenGoogle: 'qualquer' },
+    });
+    expect(comGoogle.statusCode).toBe(503);
+    expect(comGoogle.json()).toEqual({ erro: 'google_nao_configurado' });
+
+    const comSenha = await m.app.inject({
+      method: 'POST',
+      url: '/contas/eu/exclusao',
+      headers: bearer(token),
+      payload: { senha: SENHA },
+    });
+    expect(comSenha.statusCode).toBe(204);
   });
 });

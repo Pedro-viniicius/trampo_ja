@@ -25,6 +25,7 @@ const TABELAS = [
   'trampos',
   'servicos',
   'perfis',
+  'identidades_externas',
   'tentativas_de_entrada',
   'sessoes',
   'contas',

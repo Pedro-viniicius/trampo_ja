@@ -15,6 +15,7 @@ import * as SecureStore from 'expo-secure-store';
 import {
   type ArmazenamentoEmMemoria,
   CHAVE_DA_CONTA,
+  CHAVE_DO_METODO,
   CHAVE_DO_TOKEN,
   criarArmazenamentoSeguro,
   type MarcadorDeInstalacao,
@@ -109,10 +110,15 @@ function armazenamentoReal(
   return {
     ler: () => real.ler(),
     lerConta: async () => (await real.lerConta?.()) ?? null,
-    gravar: (token, conta) => real.gravar(token, conta),
+    lerMetodo: async () => (await real.lerMetodo?.()) ?? null,
+    gravar: (token, conta, metodo) => real.gravar(token, conta, metodo),
     apagar: () => real.apagar(),
     atual: () => cofre.get(CHAVE_DO_TOKEN) ?? null,
     contaAtual: () => cofre.get(CHAVE_DA_CONTA) ?? null,
+    metodoAtual: () => {
+      const metodo = cofre.get(CHAVE_DO_METODO);
+      return metodo === 'senha' || metodo === 'google' ? metodo : null;
+    },
   };
 }
 

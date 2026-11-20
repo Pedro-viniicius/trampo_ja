@@ -37,8 +37,9 @@ import {
 } from '../qa/apoio.js';
 
 // `contas_excluidas` entra porque outros e2e deixam lápides no banco;
-// `tentativas_de_entrada` tem FK para `contas`.
+// `tentativas_de_entrada` e `identidades_externas` têm FK para `contas`.
 const TABELAS = [
+  'identidades_externas',
   'tentativas_de_entrada',
   'mensagens',
   'conversas',
@@ -653,6 +654,7 @@ describe('Exportação normal depois da L3 (contrato v1)', () => {
         geradoEm: INSTANTE,
         conta: { id: contaId, email: EMAIL, criadaEm: INSTANTE },
         sessoes: [{ criadaEm: INSTANTE, expiraEm: '2026-07-01T12:00:00.000Z' }],
+        identidadesExternas: [],
         perfil: {
           nome: 'Ana Endurecimento',
           cidade: 'Lavras',

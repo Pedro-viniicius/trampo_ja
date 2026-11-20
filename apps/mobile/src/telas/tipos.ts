@@ -107,12 +107,40 @@ export interface OpcaoDeCategoria {
 }
 export type AbaDaBusca = 'trampos' | 'servicos';
 
-export interface PropsDaEntrada {
+/**
+ * Login com Google (spec login-google, CA99 e CA106): etapa do botão.
+ * `aguardando` = seletor de conta do Google aberto; `entrando` = a API respondendo.
+ */
+export type EtapaDoGoogle = 'ocioso' | 'aguardando' | 'entrando';
+
+/** Botão "Continuar com Google" nas telas públicas. Sem estas props, nada muda. */
+export interface PropsDoAcessoComGoogle {
+  /**
+   * Mostra o botão e o separador. Padrão `false` (oculto): sem configuração,
+   * no Expo Go ou sem o módulo nativo (CA106). Sem `onContinuarComGoogle`,
+   * o botão também fica oculto.
+   */
+  googleDisponivel?: boolean;
+  onContinuarComGoogle?: () => void;
+  /** Padrão `ocioso`. Fora de `ocioso`, o botão principal da tela fica inativo. */
+  etapaDoGoogle?: EtapaDoGoogle;
+  /**
+   * Padrão `false`. Com `true`, o foco do leitor de tela vai ao "Continuar com
+   * Google" ao montar (a tela voltou depois de cancelar a "Falta pouco!").
+   */
+  focarGoogleAoMontar?: boolean;
+}
+
+export interface PropsDaEntrada extends PropsDoAcessoComGoogle {
   onCriarConta: () => void;
   onJaTenhoConta: () => void;
   /** Links dos documentos legais (L1); sem o callback, o link não aparece. */
   onPolitica?: () => void;
   onTermos?: () => void;
+  /** Desabilita o botão do Google, com motivo. */
+  semConexao?: boolean;
+  /** Erro do Google já traduzido (ex.: `erros.email_com_senha`), em aviso acima do botão. */
+  erroGeral?: string;
 }
 
 export interface ErrosDeAcesso {
@@ -121,7 +149,7 @@ export interface ErrosDeAcesso {
   geral?: string;
 }
 
-export interface PropsDeEntrar {
+export interface PropsDeEntrar extends PropsDoAcessoComGoogle {
   email: string;
   senha: string;
   erros: ErrosDeAcesso;
@@ -134,7 +162,7 @@ export interface PropsDeEntrar {
   onVoltar?: () => void;
 }
 
-export interface PropsDeCadastro {
+export interface PropsDeCadastro extends PropsDoAcessoComGoogle {
   email: string;
   senha: string;
   erros: ErrosDeAcesso;
@@ -153,6 +181,28 @@ export interface PropsDeCadastro {
    * trampar" = `freela`); define só o modo inicial. Com `onEscolherObjetivo`,
    * os cartões aparecem e "Criar conta" fica desabilitado até a escolha.
    */
+  objetivo?: ModoDoApp | null;
+  onEscolherObjetivo?: (modo: ModoDoApp) => void;
+}
+
+/**
+ * Primeira entrada com Google (CA100, D79): confirmação de criação da conta,
+ * com o texto do aceite (D27). Cancelar não cria conta.
+ */
+export interface PropsDeConcluirCadastroComGoogle {
+  /** E-mail que o Google devolveu; sem ele, a frase fala só "sua conta do Google". */
+  email?: string | null;
+  /** Reenvio com `aceiteDosTermos: true` em andamento. */
+  criando: boolean;
+  /** Mensagem já traduzida, em aviso no topo. */
+  erro?: string;
+  semConexao?: boolean;
+  onCriarConta: () => void;
+  /** Voltar e "Cancelar": desiste sem criar a conta. */
+  onCancelar: () => void;
+  onTermos: () => void;
+  onPolitica: () => void;
+  /** Os cartões de objetivo do Cadastro (CA75); sem `onEscolherObjetivo`, não aparecem. */
   objetivo?: ModoDoApp | null;
   onEscolherObjetivo?: (modo: ModoDoApp) => void;
 }
@@ -790,7 +840,29 @@ export interface PropsDeContaEPrivacidade {
   semConexao?: boolean;
 }
 
-export interface PropsDeExcluirConta {
+/** Método de acesso da conta (D80): cada conta tem um só. */
+export type MetodoDeAcesso = 'senha' | 'google';
+
+/**
+ * Reautenticação em Excluir e Exportar (CA103). Com `metodo: 'google'`, o campo
+ * de senha dá lugar ao bloco "Confirmar com Google" e `senha`, `onMudarSenha`
+ * e `erroDaSenha` são ignorados. Sem estas props, a tela fica como hoje.
+ */
+export interface PropsDaReautenticacao {
+  /** Padrão `senha`. */
+  metodo?: MetodoDeAcesso;
+  /** Padrão `false`: com `metodo: 'google'`, mostra que a confirmação está indisponível (CA106). */
+  googleDisponivel?: boolean;
+  /** Padrão `pendente`. O botão principal só habilita em `confirmado`. */
+  confirmacaoGoogle?: 'pendente' | 'aguardando' | 'confirmado';
+  /** E-mail mostrado em "Confirmado com Google: {email}". */
+  emailDoGoogle?: string | null;
+  /** Erro já traduzido (ex.: `erros.google_nao_confere`), abaixo do botão do Google. */
+  erroDoGoogle?: string;
+  onConfirmarComGoogle?: () => void;
+}
+
+export interface PropsDeExcluirConta extends PropsDaReautenticacao {
   senha: string;
   onMudarSenha: (texto: string) => void;
   excluindo: boolean;
@@ -805,7 +877,7 @@ export interface PropsDeExcluirConta {
   onCancelar: () => void;
 }
 
-export interface PropsDeExportarDados {
+export interface PropsDeExportarDados extends PropsDaReautenticacao {
   situacao: 'inicial' | 'gerando' | 'gerado';
   senha: string;
   onMudarSenha: (texto: string) => void;

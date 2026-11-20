@@ -20,6 +20,10 @@ import {
 import { Provedores } from '../../estado/provedores';
 import { textos } from '../../textos/pt-BR';
 import { criarFetchFalso, type FetchFalso } from '../fetch-falso';
+import {
+  criarLoginGoogleIndisponivel,
+  type LoginGoogleFalso,
+} from '../login-google-falso';
 import { type RenderRouterResult, renderRouter } from '../render-router';
 import { criarQueryClientDeTeste, URL_BASE_DE_TESTE } from '../renderizar';
 
@@ -72,6 +76,11 @@ export interface OpcoesDasRotas {
   readonly fetch?: FetchFalso;
   /** Padrão: `criarQueryClientDeTeste()`. */
   readonly queryClient?: QueryClient;
+  /**
+   * Fake do login com Google. Padrão: indisponível (como sem configuração
+   * ou no Expo Go): o botão não aparece. O SDK nativo nunca roda em teste.
+   */
+  readonly loginGoogle?: LoginGoogleFalso;
 }
 
 export type RotasRenderizadas = RenderRouterResult & {
@@ -79,6 +88,7 @@ export type RotasRenderizadas = RenderRouterResult & {
   readonly armazenamentoDoModo: ArmazenamentoDoModoEmMemoria;
   readonly fetch: FetchFalso;
   readonly queryClient: QueryClient;
+  readonly loginGoogle: LoginGoogleFalso;
 };
 
 /** Rotas reais do grupo `(publico)` (entrada, entrar, cadastro e o layout). */
@@ -140,6 +150,7 @@ export async function renderizarRotas(
     armazenamentoDoModo = criarArmazenamentoDoModoEmMemoria(modo),
     fetch = criarFetchFalso(),
     queryClient = criarQueryClientDeTeste(),
+    loginGoogle = criarLoginGoogleIndisponivel(),
   }: OpcoesDasRotas = {},
 ): Promise<RotasRenderizadas> {
   function LayoutRaizDeTeste() {
@@ -150,6 +161,7 @@ export async function renderizarRotas(
         queryClient={queryClient}
         fetch={fetch.fetch}
         urlBase={URL_BASE_DE_TESTE}
+        loginGoogle={loginGoogle}
       >
         <NavegacaoRaiz />
       </Provedores>
@@ -169,5 +181,6 @@ export async function renderizarRotas(
     armazenamentoDoModo,
     fetch,
     queryClient,
+    loginGoogle,
   });
 }

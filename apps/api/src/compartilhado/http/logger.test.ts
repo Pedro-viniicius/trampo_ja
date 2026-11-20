@@ -77,6 +77,9 @@ describe('criarLogger', () => {
     }
     expect(caminhos).toContain('*.telefone');
     for (const chave of [
+      'idToken',
+      'idTokenGoogle',
+      'sub',
       'cidade',
       'descricao',
       'habilidades',
@@ -363,6 +366,50 @@ describe('CA15 — logs da API sem dado pessoal', () => {
     });
 
     expect(log.texto()).not.toContain(TOKEN);
+  });
+
+  it('CA104 — Dado uma rota que loga o corpo do login Google e da reautenticação por descuido, então idToken, idTokenGoogle e sub saem como [redigido]', async () => {
+    const { app, log } = montar();
+    const ID_TOKEN = 'eyJhbGciOiJSUzI1NiJ9.idTokenDoGoogle.assinatura';
+    const ID_TOKEN_REAUT = 'eyJhbGciOiJSUzI1NiJ9.reautenticacao.assinatura';
+    const SUB = '109876543210987654321';
+    app.post('/descuido-google', async (requisicao) => {
+      requisicao.log.info(
+        {
+          body: requisicao.body,
+          identidade: { provedor: 'google', sub: SUB },
+        },
+        'log do google',
+      );
+      return { ok: true };
+    });
+
+    await app.inject({
+      method: 'POST',
+      url: '/descuido-google',
+      payload: {
+        idToken: ID_TOKEN,
+        aceiteDosTermos: true,
+        confirmacao: { idTokenGoogle: ID_TOKEN_REAUT },
+      },
+    });
+
+    const texto = log.texto();
+    for (const valor of [ID_TOKEN, ID_TOKEN_REAUT, SUB]) {
+      expect(texto).not.toContain(valor);
+    }
+    const registro = log.registros().find((r) => r.msg === 'log do google') as {
+      body: {
+        idToken: string;
+        aceiteDosTermos: boolean;
+        confirmacao: { idTokenGoogle: string };
+      };
+      identidade: { provedor: string; sub: string };
+    };
+    expect(registro.body.idToken).toBe(CENSURA);
+    expect(registro.body.aceiteDosTermos).toBe(true);
+    expect(registro.body.confirmacao.idTokenGoogle).toBe(CENSURA);
+    expect(registro.identidade).toEqual({ provedor: 'google', sub: CENSURA });
   });
 });
 

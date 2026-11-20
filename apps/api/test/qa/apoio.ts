@@ -25,6 +25,7 @@ export const TABELAS = [
   'avaliacoes',
   'favoritos',
   'perfis',
+  'identidades_externas',
   'tentativas_de_entrada',
   'sessoes',
   'contas',

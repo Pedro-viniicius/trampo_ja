@@ -1,8 +1,8 @@
 # Política de Privacidade — Trampo Já
 
-> **RASCUNHO — sujeito a revisão jurídica, não publicar.** Este texto é um rascunho de trabalho. Não é aconselhamento jurídico, não foi revisado por advogado e não vale como documento definitivo. Os trechos entre colchetes, como [NOME DO CONTROLADOR], [CPF/CNPJ], [E-MAIL DE CONTATO], [ENDEREÇO DE HOSPEDAGEM], [PRAZO E FORMA DE GUARDA DOS REGISTROS DE ACESSO] e [PRAZO DE CÓPIAS DE SEGURANÇA], ainda precisam ser preenchidos pelo responsável pelo app. A revisão jurídica deve confirmar, em especial, as bases legais, o prazo e a forma de guarda dos registros de acesso e o prazo das cópias de segurança. Versão 2026-11-13, redigida em 23 de outubro de 2026 e atualizada em 13 de novembro de 2026 (avaliações e favoritos).
+> **RASCUNHO — sujeito a revisão jurídica, não publicar.** Este texto é um rascunho de trabalho. Não é aconselhamento jurídico, não foi revisado por advogado e não vale como documento definitivo. Os trechos entre colchetes, como [NOME DO CONTROLADOR], [CPF/CNPJ], [E-MAIL DE CONTATO], [ENDEREÇO DE HOSPEDAGEM], [PRAZO E FORMA DE GUARDA DOS REGISTROS DE ACESSO] e [PRAZO DE CÓPIAS DE SEGURANÇA], ainda precisam ser preenchidos pelo responsável pelo app. A revisão jurídica deve confirmar, em especial, as bases legais, o prazo e a forma de guarda dos registros de acesso e o prazo das cópias de segurança. Versão 2026-11-19, redigida em 23 de outubro de 2026 e atualizada em 13 de novembro de 2026 (avaliações e favoritos) e em 19 de novembro de 2026 (login com Google).
 
-**Versão:** 2026-11-13
+**Versão:** 2026-11-19
 
 ## Quem somos e a quem este texto se aplica
 
@@ -14,7 +14,7 @@ O Trampo Já é para maiores de 18 anos. Veja a seção Menores de idade.
 
 ## Dados que coletamos
 
-Conta: seu e-mail e sua senha. A senha nunca é guardada como você a digitou: o servidor guarda apenas um código irreversível (hash) calculado a partir dela. Cada aparelho em que você entra recebe uma sessão, da qual guardamos só um código irreversível do token de acesso, a data de criação e a data de expiração.
+Conta: seu e-mail e, se você criar a conta com e-mail, a sua senha. A senha nunca é guardada como você a digitou: o servidor guarda apenas um código irreversível (hash) calculado a partir dela. Se você entrar com o Google, o Google nos envia o seu e-mail, o identificador da sua conta Google, o seu nome e a sua foto do perfil do Google. Guardamos só o e-mail e o identificador, que usamos para reconhecer a sua conta nas próximas entradas; o nome e a foto não são guardados nem usados. Nesse caso, a conta no Trampo Já não tem senha. Cada aparelho em que você entra recebe uma sessão, da qual guardamos só um código irreversível do token de acesso, a data de criação e a data de expiração.
 
 Perfil: nome, cidade, descrição e habilidades, que você mesmo digita. Não pedimos telefone, e o aplicativo não usa a localização do aparelho: a cidade é um texto que você escolhe.
 
@@ -42,7 +42,7 @@ Não usamos os seus dados para publicidade, para criar perfis comerciais nem par
 
 ## Quem vê os seus dados
 
-Seu e-mail nunca aparece para outras pessoas.
+Seu e-mail nunca aparece para outras pessoas. Se você entra com o Google, o Google fica sabendo desse acesso, conforme a política de privacidade dele; o Trampo Já não envia ao Google nenhum dado seu.
 
 Seu perfil (nome, cidade, descrição e habilidades) e os seus anúncios ficam visíveis para as demais pessoas que estão logadas no aplicativo. Quem não tem conta não vê nada.
 
@@ -82,9 +82,9 @@ A LGPD (art. 18) garante a você, entre outros direitos: confirmar que tratamos 
 
 Corrigir: edite o seu perfil no próprio aplicativo. Você também pode editar e excluir os seus anúncios no aplicativo, e retirar uma candidatura que ainda não foi respondida. Para corrigir outros dados, escreva para [E-MAIL DE CONTATO].
 
-Exportar: em Perfil, Conta e privacidade, você pode gerar um arquivo com os seus dados. É preciso informar a senha. O arquivo está em JSON e traz só os dados da sua conta: e-mail, datas das sessões, perfil, trampos, serviços, candidaturas, as mensagens que você enviou, as avaliações que você fez (com o comentário e o identificador do trampo avaliado), as avaliações que você recebeu (só a nota, os destaques e a data, sem o comentário e sem quem avaliou) e os seus favoritos (o identificador de cada conta favoritada, com a data). De outras pessoas, o arquivo traz só identificadores: o da outra pessoa em cada conversa, o dos trampos que você avaliou e o das contas que você favoritou. Ele não traz a senha, o token nem textos escritos por outras pessoas. O aplicativo grava um arquivo temporário no aparelho, abre a folha de compartilhamento do sistema para você escolher o destino e apaga o arquivo temporário depois. Se os seus dados somarem mais de 10 MB, o aplicativo não consegue gerar o arquivo e avisa você. Nesse caso, peça a cópia dos dados escrevendo para [E-MAIL DE CONTATO]: respondemos em até 15 dias, como prevê a LGPD (art. 19, II).
+Exportar: em Perfil, Conta e privacidade, você pode gerar um arquivo com os seus dados. É preciso informar a senha ou, se você entrou com o Google, confirmar com o Google. O arquivo está em JSON e traz só os dados da sua conta: e-mail, datas das sessões, o identificador da conta Google (se você entrou com o Google), perfil, trampos, serviços, candidaturas, as mensagens que você enviou, as avaliações que você fez (com o comentário e o identificador do trampo avaliado), as avaliações que você recebeu (só a nota, os destaques e a data, sem o comentário e sem quem avaliou) e os seus favoritos (o identificador de cada conta favoritada, com a data). De outras pessoas, o arquivo traz só identificadores: o da outra pessoa em cada conversa, o dos trampos que você avaliou e o das contas que você favoritou. Ele não traz a senha, o token nem textos escritos por outras pessoas. O aplicativo grava um arquivo temporário no aparelho, abre a folha de compartilhamento do sistema para você escolher o destino e apaga o arquivo temporário depois. Se os seus dados somarem mais de 10 MB, o aplicativo não consegue gerar o arquivo e avisa você. Nesse caso, peça a cópia dos dados escrevendo para [E-MAIL DE CONTATO]: respondemos em até 15 dias, como prevê a LGPD (art. 19, II).
 
-Excluir: em Perfil, Conta e privacidade, você pode excluir a conta. É preciso informar a senha, e a exclusão é imediata e definitiva, sem prazo de carência e sem como desfazer. Na mesma operação apagamos a conta, as sessões de todos os aparelhos, o perfil, os trampos que você publicou (com as candidaturas que eles receberam), os serviços, as candidaturas que você fez, as conversas de que você participa, com as mensagens dos dois lados, as avaliações que você fez e as que você recebeu, e os favoritos dos dois lados (a sua lista e as listas em que você aparece).
+Excluir: em Perfil, Conta e privacidade, você pode excluir a conta. É preciso informar a senha (ou confirmar com o Google, se você entrou com o Google), e a exclusão é imediata e definitiva, sem prazo de carência e sem como desfazer. Na mesma operação apagamos a conta, as sessões de todos os aparelhos, o perfil, os trampos que você publicou (com as candidaturas que eles receberam), os serviços, as candidaturas que você fez, as conversas de que você participa, com as mensagens dos dois lados, as avaliações que você fez e as que você recebeu, e os favoritos dos dois lados (a sua lista e as listas em que você aparece), além do vínculo com a conta Google (o identificador), se você entrou com o Google. O Google continua listando o Trampo Já entre os apps com acesso à sua conta Google até você removê-lo nas configurações da conta Google.
 
 Efeito sobre a outra pessoa: quem conversava com você perde a conversa inteira, inclusive as mensagens que ela mesma escreveu. Os seus trampos e serviços deixam de aparecer na busca, e as candidaturas que você fez somem da lista de candidaturas recebidas dos autores. As avaliações que você fez somem do perfil de quem você avaliou, e por isso a média de notas dessa pessoa pode mudar. Você também sai da lista de favoritos de quem tinha guardado você.
 
@@ -94,7 +94,7 @@ Se não conseguir usar o aplicativo, peça a exclusão ou qualquer outro direito
 
 Adotamos medidas técnicas para proteger os seus dados: a senha é guardada apenas como hash; o token de acesso fica no armazenamento seguro do aparelho e, no servidor, só em forma de código irreversível; a comunicação entre o aplicativo e o servidor usa conexão criptografada (HTTPS); há limites de tentativas e de volume por pessoa; e os registros do servidor são configurados para não gravar e-mail, senha, nome nem o conteúdo de mensagens e anúncios.
 
-Nenhum sistema é totalmente seguro. Se houver um incidente que possa causar risco relevante a você, avisaremos você e a ANPD, como a lei determina. Guarde a sua senha em sigilo e saia da conta em aparelhos que não são seus.
+Nenhum sistema é totalmente seguro. Se houver um incidente que possa causar risco relevante a você, avisaremos você e a ANPD, como a lei determina. Guarde a sua senha em sigilo (ou, se você entra com o Google, o acesso à sua conta Google) e saia da conta em aparelhos que não são seus.
 
 ## Menores de idade
 

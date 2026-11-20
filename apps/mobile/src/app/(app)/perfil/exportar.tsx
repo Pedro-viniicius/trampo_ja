@@ -1,21 +1,47 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useConexao } from '../../../estado/conexao';
-import { useExportarDados } from '../../../estado/consultas/conta';
+import {
+  type ConfirmacaoDaAcao,
+  useConfirmarComGoogle,
+  useExportarDados,
+} from '../../../estado/consultas/conta';
 import { chaveDoErro } from '../../../estado/erros';
+import { useSessao } from '../../../estado/sessao';
 import { ExportarDados } from '../../../telas';
 import { type ChaveDeErro, textos } from '../../../textos/pt-BR';
 
 /** Erro da exportação já traduzido, com o lugar onde a tela o mostra. */
 interface ErroDaExportacao {
   readonly texto: string;
-  /** `true`: vai ao campo de senha (`erroDaSenha`); `false`: aviso geral. */
-  readonly daSenha: boolean;
+  /**
+   * `senha`: no campo de senha (`erroDaSenha`); `google`: abaixo do botão
+   * "Confirmar com Google" (`erroDoGoogle`); `geral`: aviso geral.
+   */
+  readonly lugar: 'senha' | 'google' | 'geral';
 }
 
-/** Senha incorreta vai ao campo; o resto é aviso geral. */
+/**
+ * Senha incorreta vai ao campo e a conta do Google que não confere, ao bloco
+ * do Google (CA103); o resto é aviso geral.
+ */
 function erroDaExportacao(chave: ChaveDeErro): ErroDaExportacao {
-  return { texto: textos.erros[chave], daSenha: chave === 'senha_incorreta' };
+  return {
+    texto: textos.erros[chave],
+    lugar:
+      chave === 'senha_incorreta'
+        ? 'senha'
+        : chave === 'google_nao_confere'
+          ? 'google'
+          : 'geral',
+  };
+}
+
+/** Situação do hook com o nome que a tela usa (`confirmando` -> `aguardando`). */
+function situacaoNaTela(
+  situacao: 'pendente' | 'confirmando' | 'confirmado',
+): 'pendente' | 'aguardando' | 'confirmado' {
+  return situacao === 'confirmando' ? 'aguardando' : situacao;
 }
 
 /**
@@ -26,14 +52,25 @@ function erroDaExportacao(chave: ChaveDeErro): ErroDaExportacao {
  * `descartada` (a sessão mudou no meio, ou toque duplo) não muda nada: a raiz
  * já está levando ao login, ou a primeira exportação segue. Depois de
  * compartilhar, a senha sai do estado: gerar de novo pede a senha outra vez.
+ *
+ * Sessão aberta com Google (D80, `sessao.metodo()`): no lugar da senha, o
+ * "Confirmar com Google" (`useConfirmarComGoogle`) pega um ID token novo, que
+ * vale para um pedido só e fica fora do estado da tela (CA104). Gerar de novo
+ * pede outra confirmação. Sem o Google neste aparelho, a tela mostra que a
+ * confirmação está indisponível (CA106).
  */
 export default function RotaDeExportarDados() {
   const router = useRouter();
   const { online } = useConexao();
+  const { metodo } = useSessao();
+  const comGoogle = metodo() === 'google';
+  const google = useConfirmarComGoogle();
   const { exportar, exportando } = useExportarDados();
   const [senha, setSenha] = useState('');
   const [erro, setErro] = useState<ErroDaExportacao | undefined>(undefined);
   const [gerado, setGerado] = useState(false);
+  // E-mail da conta do Google confirmada, enquanto o pedido que a usou corre.
+  const [emailEmUso, setEmailEmUso] = useState<string | undefined>(undefined);
 
   const aoMudarSenha = (texto: string) => {
     setSenha(texto);
@@ -41,11 +78,27 @@ export default function RotaDeExportarDados() {
   };
 
   const aoGerar = async () => {
-    if (exportando || senha.length === 0 || !online) {
+    if (exportando || !online) {
       return;
     }
+    let confirmacao: ConfirmacaoDaAcao;
+    if (comGoogle) {
+      const email = google.email;
+      const doGoogle = google.usar();
+      if (doGoogle === null) {
+        return;
+      }
+      confirmacao = doGoogle;
+      setEmailEmUso(email);
+    } else {
+      if (senha.length === 0) {
+        return;
+      }
+      confirmacao = senha;
+    }
     setErro(undefined);
-    const resultado = await exportar(senha);
+    const resultado = await exportar(confirmacao);
+    setEmailEmUso(undefined);
     switch (resultado.tipo) {
       case 'compartilhado':
         setGerado(true);
@@ -77,14 +130,35 @@ export default function RotaDeExportarDados() {
     }
   };
 
+  const erroDoGoogle =
+    erro?.lugar === 'google'
+      ? erro.texto
+      : google.erro === undefined
+        ? undefined
+        : textos.erros[google.erro];
+
   return (
     <ExportarDados
+      metodo={comGoogle ? 'google' : 'senha'}
+      googleDisponivel={google.disponivel}
+      confirmacaoGoogle={
+        // Durante o pedido, a confirmação usada continua na tela.
+        emailEmUso !== undefined || exportando
+          ? 'confirmado'
+          : situacaoNaTela(google.situacao)
+      }
+      emailDoGoogle={emailEmUso ?? google.email ?? null}
+      erroDoGoogle={erroDoGoogle}
+      onConfirmarComGoogle={() => {
+        setErro(undefined);
+        void google.confirmar();
+      }}
       situacao={exportando ? 'gerando' : gerado ? 'gerado' : 'inicial'}
       senha={senha}
       onMudarSenha={aoMudarSenha}
       semConexao={!online}
-      {...(erro !== undefined &&
-        (erro.daSenha ? { erroDaSenha: erro.texto } : { erro: erro.texto }))}
+      {...(erro?.lugar === 'senha' && { erroDaSenha: erro.texto })}
+      {...(erro?.lugar === 'geral' && { erro: erro.texto })}
       onGerar={() => {
         void aoGerar();
       }}

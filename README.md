@@ -76,6 +76,13 @@ cascade` (a exclusão da conta apaga a linha junto). Ver "Rate limit" em "API". 
 segurança que vencem em 1 h, nada que a pessoa forneceu (como o contador `servicos.versao` da `0006`). Perder os
 contadores só recomeça a janela do teto de cada conta.
 
+A `0010_identidades_externas` (login com Google, ADR-012) torna `contas.senha_hash` opcional (conta criada só com
+Google não tem senha) e cria `identidades_externas (provedor, sub)`: a ligação entre a conta e o identificador do
+Google (`sub`, dado pessoal), com PK `(provedor, sub)`, uma identidade por provedor em cada conta e FK para `contas`
+com `on delete cascade`. Para reverter: volte o código e rode `pnpm --filter api migrar -- --baixar`. O `down` trava
+as duas tabelas e, se houver conta sem senha ou linha em `identidades_externas`, aborta sem mudar nada, com o código
+`MIGRACAO_0010_COM_DADOS` na saída: antes é preciso excluir as contas Google (D25), o que apaga os dados delas.
+
 ## Rodar a API
 
 ```bash
@@ -87,6 +94,15 @@ pnpm --filter api start    # roda o build (node dist/src/servidor.js)
 A porta vem de `PORT` (padrão 3000) e o servidor escuta em `0.0.0.0`. Em `SIGINT`/`SIGTERM`, ele para de aceitar
 requisições, termina as que estão em andamento e fecha a conexão com o banco. A API não aplica migrações sozinha:
 rode `pnpm --filter api migrar` antes.
+
+**Login com Google (opcional).** `GOOGLE_CLIENT_IDS` (em `apps/api/.env`) recebe os client IDs OAuth aceitos como
+`aud` do ID token, separados por vírgula: o ID **Web** (o mesmo de `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` no app) e, se
+houver, o **iOS**. Cada um precisa do formato `<número>-<texto>.apps.googleusercontent.com`; valor fora do formato
+impede a partida, com mensagem que não repete o valor. Vazia, o login com Google fica desligado: `POST /sessoes/google`
+e a confirmação por Google respondem 503 `google_nao_configurado` e o resto da API não muda. Ligado, a API verifica o
+ID token com `jose` e as chaves públicas do Google (`https://www.googleapis.com/oauth2/v3/certs`, com cache de 10 min
+e timeout de 5 s), então o servidor de produção precisa de saída HTTPS para `www.googleapis.com`. Sem ela, a rota
+responde 503 `google_indisponivel` e o login com senha segue normal. As chaves não são buscadas na partida.
 
 **Limpeza periódica (D40, ADR-007).** O servidor agenda uma tarefa no próprio processo, sem cron: a primeira rodada
 1 min depois de subir e as seguintes a cada 1 h. Cada rodada apaga as sessões expiradas, os contadores do teto de
@@ -153,7 +169,9 @@ do SDK 58. Os testes usam jest-expo (Jest 30) e a Testing Library, sem emulador 
 2. Uma vez: `cp apps/mobile/.env.example apps/mobile/.env` e troque o IP de `EXPO_PUBLIC_API_URL` pelo IP da
    máquina na rede local (ex.: `http://192.168.0.10:3000`). `localhost` não serve: no celular ele aponta para o
    próprio celular.
-3. `pnpm --filter mobile start` e leia o QR code com o **Expo Go**, com o celular na mesma rede Wi-Fi.
+3. `pnpm --filter mobile start` e leia o QR code com o **Expo Go**, com o celular na mesma rede Wi-Fi. O script
+   usa `expo start --go`: com o `expo-dev-client` instalado (D76), o `expo start` sem `--go` abriria o development
+   build em vez do Expo Go.
 
 Cuidados:
 
@@ -169,6 +187,38 @@ Cuidados:
   frente dela. Com o celular falando direto com a API na rede local, deixe-a vazia.
 - **Expo Go 58.** O app está no SDK 58, a versão que o Expo Go da loja abre (decisão 75, que substitui a D16). Se a
   loja passar do SDK do app, ele precisa subir de versão ou de um development build. Node 22.13 ou mais novo.
+- **Sem Google no Expo Go.** O botão "Continuar com Google" não aparece no Expo Go (o SDK nativo do Google não roda
+  nele); o resto do app funciona igual. Para testar o Google, use um development build (abaixo).
+
+### Login com Google (development build)
+
+O login com Google usa `@react-native-google-signin/google-signin` (D76), que precisa de código nativo: só funciona
+num development build (`expo-dev-client`), não no Expo Go. O botão só aparece com o client ID configurado, fora do
+Expo Go e com o módulo nativo presente (CA106); senão, some sem erro. No iOS, o Google só entra junto com o Sign in
+with Apple (regra 4.8 da App Store, D84): até lá, deixe `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` vazia.
+
+1. **Google Cloud Console** (uma vez, fora do código): tela de consentimento OAuth com o nome do app, e-mail de
+   suporte e a URL pública da política de privacidade; escopos `openid`, `email` e `profile`; enquanto estiver em
+   "Testing", cadastre os e-mails dos testadores. Crie os client IDs:
+   - **Web**: vai em `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (`apps/mobile/.env`) e em `GOOGLE_CLIENT_IDS` (`apps/api/.env`).
+     Crie-o **sem** "Authorized JavaScript origins" e sem redirect URIs, e não o reuse em outro produto: sem `nonce`
+     (a API "Original" do SDK no Android não aceita), é isso que impede um site de obter um ID token com esse `aud`
+     (seguranca, S1). Não aponte development build para a API de produção;
+   - **Android**: pacote `br.com.trampoja.app` (D83) e o SHA-1 do keystore de debug (passo 3). Para a loja, outro
+     com o SHA-1 da chave de upload e o da chave de assinatura do Play;
+   - **iOS** (só com o Sign in with Apple): bundle `br.com.trampoja.app`; vai em `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` e
+     em `GOOGLE_CLIENT_IDS`, e liga o plugin do pacote com o `iosUrlScheme` (`app.config.ts`).
+2. Máquina com Android SDK, JDK 17 e um emulador com imagem **Google Play** (ou um Android por USB). Suba a API como
+   em "Ver no celular", com `GOOGLE_CLIENT_IDS` preenchida.
+3. `pnpm --filter mobile exec expo run:android` gera a pasta `android/`, compila e instala o development build
+   (depois, para só servir o bundle a ele, `pnpm --filter mobile start:dev-client`). O
+   SHA-1 de debug sai de `keytool -list -v -keystore apps/mobile/android/app/debug.keystore -alias androiddebugkey
+   -storepass android -keypass android`; cadastre-o no client ID Android (passo 1) e abra o app de novo.
+
+O client ID não é segredo (vai no bundle). O app nunca guarda o ID token: ele só vive na memória durante o pedido, e
+o app chama `signOut()` do SDK logo depois de obter o token, então a escolha de conta aparece sempre (CA109). O método
+da sessão (`senha` ou `google`) fica no secure-store (`trampoja.metodo`), junto do token, e decide se Excluir e
+Exportar pedem a senha ou "Confirmar com Google".
 
 ### Verificação
 
@@ -210,7 +260,7 @@ O `designer` não toca `api/` nem `estado/`; o `dev` não põe texto de interfac
 
 | Rota | Arquivo (`src/app/`) | Tela |
 |---|---|---|
-| `/entrada`, `/entrar`, `/cadastro` | `(publico)/` | entrada, login e cadastro (sem sessão); a entrada e o cadastro levam aos documentos legais, e o cadastro mostra o aceite por texto (D27) e o aviso de perfil público |
+| `/entrada`, `/entrar`, `/cadastro` | `(publico)/` | entrada, login e cadastro (sem sessão); a entrada e o cadastro levam aos documentos legais, e o cadastro mostra o aceite por texto (D27) e o aviso de perfil público. As três mostram "Continuar com Google" e o separador "ou" quando o Google está disponível (CA106). Na primeira entrada com Google, o contêiner desenha no lugar da tela a "Falta pouco!" (`ConcluirCadastroComGoogle`, sem rota própria, para o ID token não virar parâmetro): e-mail da conta Google, objetivo, aceite (D27), "Criar conta" e "Cancelar" (CA100) |
 | `/politica-de-privacidade`, `/termos-de-uso` | `politica-de-privacidade.tsx`, `termos-de-uso.tsx` (raiz) | documentos legais, com e sem sessão |
 | `/` | `(app)/(abas)/index.tsx` | aba Início, nos dois modos. Freela (D63, como no quadro 04): saudação, "Buscar", destaque de Meus trampos com as candidaturas em análise, trampos recentes com "Ver todos" (os dois levam a `/buscar-trampos`) e o card de Dicas & minicursos (o primeiro conteúdo); sem atalhos de publicar e sem serviços. Contratante: destaque "+" para publicar, até 3 demandas abertas com os interessados (CA82) e, só com favoritos, "Minha equipe favorita" (as 20 mais recentes) com "Ver perfil" e "Recontratar" (CA98) |
 | `/meus-trampos` | `(app)/(abas)/meus-trampos.tsx` | aba Meus trampos (freela, CA78): as candidaturas nos segmentos Em análise, Confirmados e Encerrados, com Mensagem e Retirar; em Encerrados, "Avaliar" ou "Avaliado com N ★" (CA96) |
@@ -224,8 +274,8 @@ O `designer` não toca `api/` nem `estado/`; o `dev` não põe texto de interfac
 | `/publicar` | `(app)/publicar.tsx` | caminho antigo: redireciona para `/trampos/novo` (D56, CA77) |
 | `/perfil/editar` | `(app)/perfil/editar.tsx` | editar ou completar o perfil |
 | `/perfil/conta` | `(app)/perfil/conta.tsx` | Conta e privacidade: exportar os dados, excluir a conta, política, termos e Sair |
-| `/perfil/exportar` | `(app)/perfil/exportar.tsx` | Exportar meus dados: senha e "Gerar e compartilhar" |
-| `/perfil/excluir` | `(app)/perfil/excluir.tsx` | Excluir minha conta: o que acontece, senha e diálogo de confirmação |
+| `/perfil/exportar` | `(app)/perfil/exportar.tsx` | Exportar meus dados: senha (ou, na sessão aberta com Google, "Confirmar com Google", D80) e "Gerar e compartilhar" |
+| `/perfil/excluir` | `(app)/perfil/excluir.tsx` | Excluir minha conta: o que acontece, senha (ou, na sessão aberta com Google, "Confirmar com Google", D80) e diálogo de confirmação |
 | `/perfis/:contaId?papel=` | `(app)/perfis/[contaId].tsx` | perfil público, com a nota (média e total) do papel (`freela`, o padrão, ou `contratante`; CA97) e "Avaliações recebidas"; no perfil de freela de outra pessoa, e só no modo contratante, o interruptor "Favoritar" (CA98), que muda na hora e volta atrás se a API recusar (o 404 sem vínculo diz "Só dá para favoritar quem já trabalhou ou conversou com você."); `?propria=1` (o autor abrindo o próprio perfil pelo serviço) não oferece o interruptor |
 | `/avaliar/:trampoId?papel=` | `(app)/avaliar/[trampoId].tsx` | Avaliar (CA96): o autor do trampo encerrado avalia o freela da candidatura aceita (com "Favoritar"), e quem não é o autor avalia o contratante; `?papel=` só dá o título enquanto o trampo carrega. Volta com o aviso "Avaliação enviada.". Autor de trampo encerrado sem candidatura aceita vê "Esta demanda foi encerrada sem profissional contratado."; quem já está na equipe começa com "Favoritar" ligado e não manda outro pedido |
 | `/avaliacoes/:contaId?papel=` | `(app)/avaliacoes/[contaId].tsx` | avaliações recebidas pela conta no papel, 20 por página, com a média e o total (CA90, CA97) |
@@ -503,7 +553,7 @@ caractere nulo (`\u0000`) é recusado com 400 `invalido` no campo. Chave fora da
 
 ### Autenticação
 
-`POST /contas` e `POST /sessoes` devolvem `{"token":"..."}`. As demais rotas exigem o cabeçalho
+`POST /contas`, `POST /sessoes` e `POST /sessoes/google` devolvem `{"token":"..."}`. As demais rotas exigem o cabeçalho
 `Authorization: Bearer <token>`. Sem token, com token inválido, expirado ou revogado, a resposta é
 `401 {"erro":"nao_autenticado"}` (com `WWW-Authenticate: Bearer`). A sessão dura 30 dias; `DELETE /sessoes` revoga
 só a sessão do token enviado. O banco guarda só o SHA-256 do token.
@@ -538,12 +588,23 @@ Contas (públicas, exceto `DELETE /sessoes` e as de `/contas/eu`):
 |---|---|---|---|
 | `POST /contas` | `{email, senha}` | 201 `{token}` | 400; 409 `email_em_uso`; 429; 503 `servico_ocupado` |
 | `POST /sessoes` | `{email, senha}` | 200 `{token}` | 400; 401 `credenciais_invalidas` (genérico); 429; 503 `servico_ocupado` |
+| `POST /sessoes/google` | `{idToken, aceiteDosTermos?}` | 200 `{token}` (conta existente) ou 201 `{token}` (conta criada) | 400; 401 `token_google_invalido`; 403 `email_nao_verificado`; 409 `aceite_obrigatorio` ou `email_em_uso`; 429; 503 `google_indisponivel` (`retry-after: 10`) ou `google_nao_configurado` (`retry-after: 300`) |
 | `DELETE /sessoes` | — | 204 | 401 |
-| `POST /contas/eu/exclusao` | `{senha}` | 204 | 400; 401; 403 `senha_incorreta`; 404 conta inexistente; 429; 503 `servico_ocupado` |
-| `POST /contas/eu/exportacao` | `{senha}` | 200, JSON `trampo-ja.exportacao.v1` (abaixo) | 400; 401; 403 `senha_incorreta`; 404 conta inexistente; 409 `exportacao_grande`; 429; 503 `servico_ocupado` |
+| `POST /contas/eu/exclusao` | `{senha}` ou `{idTokenGoogle}` | 204 | 400; 401; 403 `senha_incorreta` ou `google_nao_confere`; 404 conta inexistente; 429; 503 `servico_ocupado`, `google_*` |
+| `POST /contas/eu/exportacao` | `{senha}` ou `{idTokenGoogle}` | 200, JSON `trampo-ja.exportacao.v1` (abaixo) | 400; 401; 403 `senha_incorreta` ou `google_nao_confere`; 404 conta inexistente; 409 `exportacao_grande`; 429; 503 `servico_ocupado`, `google_*` |
 
-As duas rotas de `/contas/eu` respondem sempre com `Cache-Control: no-store`, inclusive nos erros. O corpo só aceita
-a chave `senha` (outra chave dá 400). Senha errada, ausente, vazia ou acima de 128 caracteres dá 403
+**Login com Google (ADR-012, D76 a D85).** O app manda o ID token que o SDK do Google devolveu; a API o verifica
+(assinatura RS256 pelo JWKS do Google, `iss`, `aud` em `GOOGLE_CLIENT_IDS`, `exp`, `iat` e `email_verified`) e nunca
+aceita `email` ou `sub` vindos do app (chave extra no corpo dá 400). A conta é achada pelo `sub`, não pelo e-mail. Na
+primeira entrada, a API responde 409 `aceite_obrigatorio` sem criar nada; o app mostra o aceite e reenvia com
+`aceiteDosTermos: true`. **Não há vínculo automático:** se o e-mail do Google já é de uma conta, a resposta é 409
+`email_em_uso` (D78, contra o pré-sequestro de conta, porque o cadastro não confirma o e-mail). Conta só-Google não
+tem senha: `POST /sessoes` nela responde 401 `credenciais_invalidas` com o mesmo tempo de uma senha errada. Na
+exclusão e na exportação, a conta Google confirma com `{idTokenGoogle}`: um ID token novo (emitido há até 10 min) do
+mesmo `sub`; fora disso, 403 `google_nao_confere` (nunca 401, que derrubaria a sessão no app).
+
+As duas rotas de `/contas/eu` respondem sempre com `Cache-Control: no-store`, inclusive nos erros. O corpo aceita
+uma chave só, `senha` ou `idTokenGoogle` (outra chave, ou as duas juntas, dá 400). Senha errada, ausente, vazia ou acima de 128 caracteres dá 403
 `senha_incorreta`, e acima do teto nem roda o scrypt. É 403, e não 401, para o app não tratar como sessão expirada.
 No máximo duas derivações scrypt rodam ao mesmo tempo por processo (CA23); as demais esperam numa fila.
 
@@ -573,6 +634,7 @@ No máximo duas derivações scrypt rodam ao mesmo tempo por processo (CA23); as
 ```jsonc
 { "formato": "trampo-ja.exportacao.v1", "geradoEm": "ISO",
   "conta": { "id", "email", "criadaEm" }, "sessoes": [{ "criadaEm", "expiraEm" }],
+  "identidadesExternas": [{ "provedor": "google", "sub", "vinculadaEm" }],
   "perfil": { "nome", "cidade", "descricao", "habilidades", "atualizadoEm" } | null,
   "trampos": [{ "id", "titulo", "descricao", "categoria", "cidade", "valorCentavos", "prazo", "status", "criadoEm", "candidaturasRecebidas" }],
   "servicos": [{ "id", "titulo", "descricao", "categoria", "cidade", "precoBaseCentavos", "status", "criadoEm" }],
@@ -584,7 +646,8 @@ No máximo duas derivações scrypt rodam ao mesmo tempo por processo (CA23); as
 ```
 
 Das avaliações recebidas saem só a nota, os destaques e a data: o comentário e o avaliador são de terceiros
-(CA93). `favoritos` traz só os ids da equipe favorita da conta, nunca quem a favoritou.
+(CA93). `favoritos` traz só os ids da equipe favorita da conta, nunca quem a favoritou. `identidadesExternas` traz o identificador do
+Google da conta criada com Google (CA104) e é `[]` para quem só tem senha.
 
 Perfis:
 
@@ -721,7 +784,7 @@ Avaliações e equipe favorita (V2b, ADR-011 em `docs/produto/planos/visual-v2.m
 
 ### Rate limit (D2, D29)
 
-`POST /contas` e `POST /sessoes` aceitam até 10 requisições por minuto por IP, com contador separado por rota
+`POST /contas`, `POST /sessoes` e `POST /sessoes/google` aceitam até 10 requisições por minuto por IP, com contador separado por rota
 (constante `LIMITE_PADRAO_DAS_ROTAS_PUBLICAS` em `apps/api/src/composicao.ts`). O contador por IP de `POST /sessoes`
 guarda até 100 000 IPs (`CHAVES_DO_LIMITE_POR_IP_NA_ENTRADA`), acima dos 65 536 prefixos /64 de um /48, para que
 trocar de prefixo não apague o contador de quem ataca. `POST /sessoes` tem ainda dois limites da D31, conferidos

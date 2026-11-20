@@ -1,8 +1,10 @@
 /**
  * Fachada pública do módulo `contas`: o único arquivo que outro módulo (ou a
  * composição) pode importar. Expõe a validação de sessão, as rotas, a parte
- * de `contas` na exclusão da conta, a limpeza periódica (ADR-007) e os tipos
- * da porta `DadosDaConta` (ADR-005), que a composição implementa.
+ * de `contas` na exclusão da conta, a limpeza periódica (ADR-007), os tipos
+ * da porta `DadosDaConta` (ADR-005), que a composição implementa, e o
+ * verificador do ID token do Google com `jose` (ADR-012), que o entrypoint
+ * cria só com `GOOGLE_CLIENT_IDS`.
  */
 import type { FastifyPluginAsync } from 'fastify';
 import type { Kysely } from 'kysely';
@@ -22,7 +24,16 @@ import {
   type TetoDeTentativas,
 } from './aplicacao/casos-de-uso.js';
 import { HasherScrypt } from './dominio/hasher.js';
-import type { DadosDaConta, HasherDeSenha } from './dominio/portas.js';
+import type {
+  DadosDaConta,
+  HasherDeSenha,
+  VerificadorDeTokenGoogle,
+} from './dominio/portas.js';
+
+export {
+  criarVerificadorGoogleJose,
+  type OpcoesDoVerificadorJose,
+} from './adaptadores/google/verificador-jose.js';
 
 export {
   type ResultadoDaLimpeza,
@@ -40,12 +51,13 @@ export {
   type PerfilExportado,
   type ServicoExportado,
   type TrampoExportado,
+  type VerificadorDeTokenGoogle,
 } from './dominio/portas.js';
 
 export interface OpcoesDoModuloDeContas {
   /**
    * Conexão com o banco; o módulo só usa as tabelas `contas`, `sessoes`,
-   * `contas_excluidas` e `tentativas_de_entrada`.
+   * `contas_excluidas`, `tentativas_de_entrada` e `identidades_externas`.
    */
   readonly db: Kysely<TabelasDeContas>;
   /** Padrão: scrypt com os parâmetros de produção (N=2^17, r=8, p=1). */
@@ -65,13 +77,20 @@ export interface OpcoesDoModuloDeContas {
    * de parte dos dados.
    */
   readonly dadosDaConta?: DadosDaConta;
+  /**
+   * Verificador do ID token do Google (ADR-012). Sem ele (sem
+   * `GOOGLE_CLIENT_IDS`), `POST /sessoes/google` e a confirmação com Google
+   * respondem 503 `google_nao_configurado`; o resto não muda (CA106).
+   */
+  readonly verificadorGoogle?: VerificadorDeTokenGoogle;
 }
 
 export interface ModuloDeContas {
   /** Conta dona do token, ou `null` se ausente, desconhecido ou expirado. */
   readonly validarSessao: (token: string) => Promise<string | null>;
   /**
-   * `POST /contas`, `POST /sessoes` e `DELETE /sessoes`; com `dadosDaConta`,
+   * `POST /contas`, `POST /sessoes`, `POST /sessoes/google` e
+   * `DELETE /sessoes`; com `dadosDaConta`,
    * também `POST /contas/eu/exclusao` e `POST /contas/eu/exportacao`.
    */
   readonly rotas: FastifyPluginAsync;
@@ -127,6 +146,9 @@ export function criarModuloDeContas(
     hasher: opcoes.hasher ?? new HasherScrypt(),
     relogio: opcoes.relogio,
     dadosDaConta: opcoes.dadosDaConta ?? DADOS_DA_CONTA_NAO_LIGADOS,
+    ...(opcoes.verificadorGoogle !== undefined
+      ? { verificadorGoogle: opcoes.verificadorGoogle }
+      : {}),
   });
   return {
     validarSessao: casos.validarSessao,

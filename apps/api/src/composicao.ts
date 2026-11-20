@@ -13,7 +13,9 @@
  *   (CA87), inclusive na transação da gravação da avaliação;
  * - `trampos.buscarTrampos` e `servicos.buscarServicos` → `busca` (CA7);
  * - `contas.validarSessao` → hook de autenticação de todas as rotas, exceto
- *   `POST /contas` e `POST /sessoes` (CA14);
+ *   `POST /contas`, `POST /sessoes` e `POST /sessoes/google` (CA14, CA107);
+ * - `verificadorGoogle` (criado pelo entrypoint só com `GOOGLE_CLIENT_IDS`) →
+ *   `contas` (ADR-012, CA106);
  * - `excluirDadosDaConta`, `exportarDadosDaConta` e `medirExportacao` de cada
  *   módulo → `DadosDaConta` de `contas` (D25, D26, D41), com a exclusão numa
  *   transação só, que grava também a lápide da conta (ADR-007);
@@ -69,6 +71,7 @@ import {
   type OpcoesDoModuloDeContas,
   type ResultadoDaLimpeza,
   type TetoDeTentativas,
+  type VerificadorDeTokenGoogle,
 } from './modulos/contas/index.js';
 import {
   criarModuloDeConversas,
@@ -130,10 +133,16 @@ export interface RotaRegistrada {
   readonly url: string;
 }
 
-/** As únicas rotas sem token (CA14); são também as que têm rate limit (D2). */
+/**
+ * As únicas rotas sem token (CA14); são também as que têm rate limit por IP
+ * (D2), cada uma com o próprio contador. `POST /sessoes/google` (CA107) não
+ * passa pelo limite por e-mail+IP nem pelo teto por conta da D31, que
+ * protegem a senha.
+ */
 export const ROTAS_PUBLICAS: readonly RotaRegistrada[] = [
   { metodo: 'POST', url: '/contas' },
   { metodo: 'POST', url: '/sessoes' },
+  { metodo: 'POST', url: '/sessoes/google' },
 ];
 
 export interface OpcoesDaAplicacao {
@@ -172,6 +181,11 @@ export interface OpcoesDaAplicacao {
   readonly limitesPorConta?: LimitesPorConta | false;
   /** `trustProxy` de `criarServidor` (padrão `false`: o IP da conexão). */
   readonly trustProxy?: string | boolean;
+  /**
+   * Verificador do ID token do Google. Sem ele, o login com Google fica
+   * desligado: a rota existe e responde 503 `google_nao_configurado` (CA106).
+   */
+  readonly verificadorGoogle?: VerificadorDeTokenGoogle;
 }
 
 export interface Aplicacao {
@@ -431,6 +445,9 @@ export async function montarAplicacao(
     relogio,
     ...(opcoes.limitePorEmail !== undefined
       ? { tetoDeTentativas: opcoes.limitePorEmail }
+      : {}),
+    ...(opcoes.verificadorGoogle !== undefined
+      ? { verificadorGoogle: opcoes.verificadorGoogle }
       : {}),
     dadosDaConta: criarDadosDaConta(
       db,

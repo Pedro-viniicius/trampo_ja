@@ -340,7 +340,7 @@ describe('chaveDoErro: 429 por contexto (CA20, D29)', () => {
     },
   );
 
-  it('cobre todo formulário: só entrar e cadastro ficam com o texto de senha', () => {
+  it('cobre todo formulário: só os de acesso (entrar, cadastro, google) ficam com muitas_tentativas', () => {
     const todos: Record<Formulario, true> = {
       entrar: true,
       cadastro: true,
@@ -348,6 +348,7 @@ describe('chaveDoErro: 429 por contexto (CA20, D29)', () => {
       trampo: true,
       servico: true,
       candidatura: true,
+      google: true,
       nenhum: true,
     };
     const deSenha = (Object.keys(todos) as Formulario[]).filter(
@@ -355,7 +356,7 @@ describe('chaveDoErro: 429 por contexto (CA20, D29)', () => {
         chaveDoErro(new ErroDaApi(429, 'muitas_requisicoes'), formulario)
           .geral === 'muitas_tentativas',
     );
-    expect(deSenha).toEqual(['entrar', 'cadastro']);
+    expect(deSenha).toEqual(['entrar', 'cadastro', 'google']);
   });
 
   it('os dois textos existem e são diferentes', () => {
@@ -691,5 +692,103 @@ describe('textoDeErroDeAcao (D5)', () => {
     ['desconhecido', new Error('segredo da URL'), PADRAO],
   ])('%s', (_nome, erro, esperado) => {
     expect(textoDeErroDeAcao(erro, PADRAO)).toBe(esperado);
+  });
+});
+
+describe('chaveDoErro: login com Google (CA99 a CA103, CA106, D78)', () => {
+  const geral = (erro: unknown, formulario: Formulario) =>
+    chaveDoErro(erro, formulario);
+
+  it.each([
+    [401, 'token_google_invalido', 'token_google_invalido'],
+    [403, 'email_nao_verificado', 'email_nao_verificado'],
+    [409, 'email_em_uso', 'email_com_senha'],
+    [429, 'muitas_requisicoes', 'muitas_tentativas'],
+    [503, 'google_indisponivel', 'google_indisponivel'],
+    [503, 'google_nao_configurado', 'google_nao_configurado'],
+    [503, 'servico_ocupado', 'erro_servidor'],
+    [500, 'erro_interno', 'erro_servidor'],
+    // O 409 do aceite é tratado pelo hook (confirmação); se escapar, é do servidor.
+    [409, 'aceite_obrigatorio', 'erro_servidor'],
+  ] as const)('POST /sessoes/google: %i %s -> %s', (status, codigo, chave) => {
+    expect(geral(new ErroDaApi(status, codigo), 'google')).toEqual({
+      geral: chave,
+      campos: {},
+    });
+  });
+
+  it('400 do Google não vira erro de campo (o corpo é só o ID token)', () => {
+    expect(
+      geral(
+        new ErroDaApi(400, 'dados_invalidos', campos(['idToken', 'tamanho'])),
+        'google',
+      ),
+    ).toEqual({ geral: 'erro_servidor', campos: {} });
+    expect(
+      geral(
+        new ErroDaApi(400, 'dados_invalidos', campos(['email', 'invalido'])),
+        'google',
+      ),
+    ).toEqual({ geral: 'erro_servidor', campos: {} });
+  });
+
+  it('rede no Google vira sem_conexao', () => {
+    expect(geral(new ErroDeRede('falha'), 'google')).toEqual({
+      geral: 'sem_conexao',
+      campos: {},
+    });
+  });
+
+  it('email_em_uso fora do Google continua email_em_uso (cadastro com senha)', () => {
+    expect(geral(new ErroDaApi(409, 'email_em_uso'), 'cadastro').geral).toBe(
+      'email_em_uso',
+    );
+    expect(geral(new ErroDaApi(409, 'email_em_uso'), 'nenhum').geral).toBe(
+      'email_em_uso',
+    );
+  });
+
+  it('exclusão e exportação com Google (nenhum): 403 google_nao_confere e 503 google_*', () => {
+    expect(geral(new ErroDaApi(403, 'google_nao_confere'), 'nenhum')).toEqual({
+      geral: 'google_nao_confere',
+      campos: {},
+    });
+    expect(
+      geral(new ErroDaApi(503, 'google_indisponivel'), 'nenhum').geral,
+    ).toBe('google_indisponivel');
+    expect(
+      geral(new ErroDaApi(503, 'google_nao_configurado'), 'nenhum').geral,
+    ).toBe('google_nao_configurado');
+    expect(mensagemDoErro(new ErroDaApi(403, 'google_nao_confere'))).toBe(
+      textos.erros.google_nao_confere,
+    );
+  });
+
+  it('os códigos do Google com outro status continuam como antes', () => {
+    // 401 sem ser token_google_invalido continua sessão expirada.
+    expect(geral(new ErroDaApi(401, 'nao_autenticado'), 'google').geral).toBe(
+      'sessao_expirada',
+    );
+    expect(
+      geral(new ErroDaApi(403, 'token_google_invalido'), 'google').geral,
+    ).toBe('erro_servidor');
+    expect(
+      geral(new ErroDaApi(500, 'google_indisponivel'), 'nenhum').geral,
+    ).toBe('erro_servidor');
+    expect(geral(new ErroDaApi(503, ''), 'nenhum').geral).toBe('erro_servidor');
+  });
+
+  it('as chaves do Google existem nos textos', () => {
+    for (const chave of [
+      'token_google_invalido',
+      'email_nao_verificado',
+      'email_com_senha',
+      'google_nao_confere',
+      'google_indisponivel',
+      'google_nao_configurado',
+      'sem_play_services',
+    ] as const) {
+      expect(textos.erros[chave].length).toBeGreaterThan(0);
+    }
   });
 });

@@ -26,6 +26,11 @@ export {
   type PropsDoBotaoDeIcone,
   type VarianteDoBotaoDeIcone,
 } from './BotaoDeIcone';
+export {
+  BotaoDoGoogle,
+  type PropsDoBotaoDoGoogle,
+  type TamanhoDoBotaoDoGoogle,
+} from './BotaoDoGoogle';
 export { Cabecalho, type PropsDoCabecalho } from './Cabecalho';
 export {
   CabecalhoGradiente,
@@ -70,6 +75,11 @@ export {
 } from './CartaoDeMinhaCandidatura';
 export { CartaoDeModo, type PropsDoCartaoDeModo } from './CartaoDeModo';
 export { Chip, type PropsDoChip } from './Chip';
+export {
+  ConfirmacaoComGoogle,
+  type PropsDaConfirmacaoComGoogle,
+  type SituacaoDaConfirmacaoGoogle,
+} from './ConfirmacaoComGoogle';
 export {
   DialogoDeConfirmacao,
   type PropsDoDialogoDeConfirmacao,
@@ -132,5 +142,6 @@ export {
 } from './PilhaDeAvatares';
 export { type PropsDoSeletor, Seletor } from './Seletor';
 export { type PropsDoSelo, Selo, type VarianteDoSelo } from './Selo';
+export { type PropsDoSeparadorOu, SeparadorOu } from './SeparadorOu';
 export { DURACAO_MINIMA_DO_TOAST_MS, type PropsDoToast, Toast } from './Toast';
 export type { NomeDeIcone } from './utilitarios';

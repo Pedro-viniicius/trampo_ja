@@ -8,3 +8,23 @@ jest.mock('@expo/vector-icons', () => {
     React.createElement(View, { testID: `icone-${name}` });
   return { Feather: icone };
 });
+
+// Login com Google (CA105): nenhum teste usa o SDK nativo. Os testes injetam o fake de
+// `src/testes/login-google-falso.ts`, e o adaptador nativo é testado com um pacote falso
+// passado por parâmetro. Qualquer uso do pacote real (ler `GoogleSignin`, `statusCodes`...)
+// lança. `__esModule` e símbolos respondem sem lançar, para o `import` em si não quebrar.
+jest.mock('@react-native-google-signin/google-signin', () => {
+  return new Proxy(
+    {},
+    {
+      get(_alvo, chave) {
+        if (typeof chave === 'symbol' || chave === '__esModule') {
+          return undefined;
+        }
+        throw new Error(
+          `@react-native-google-signin/google-signin usado em teste (${chave}): injete o fake de src/testes/login-google-falso.ts`,
+        );
+      },
+    },
+  );
+});
