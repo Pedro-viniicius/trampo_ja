@@ -43,6 +43,12 @@ export function useFoco(): {
 }
 
 /**
+ * Espera antes de levar o foco ao elemento: no Android o foco imediato se perde
+ * enquanto a tela monta e anima, e o leitor volta ao primeiro elemento.
+ */
+export const ATRASO_DO_FOCO_MS = 500;
+
+/**
  * Leva o foco do leitor de tela ao elemento quando `ativo` passa a valer (ao
  * montar, se já vale) e de novo a cada `chave` nova enquanto vale (ex.: outro erro).
  */
@@ -54,8 +60,13 @@ export function useFocarQuando(
   // biome-ignore lint/correctness/useExhaustiveDependencies: `chave` nova (ex.: outro erro) repete o foco de propósito.
   useEffect(() => {
     if (!ativo || !ref.current) return;
-    // API atual do RN (`setAccessibilityFocus` + `findNodeHandle` está obsoleta).
-    AccessibilityInfo.sendAccessibilityEvent(ref.current as never, 'focus');
+    const espera = setTimeout(() => {
+      // API atual do RN (`setAccessibilityFocus` + `findNodeHandle` está obsoleta).
+      if (ref.current) {
+        AccessibilityInfo.sendAccessibilityEvent(ref.current as never, 'focus');
+      }
+    }, ATRASO_DO_FOCO_MS);
+    return () => clearTimeout(espera);
   }, [ativo, chave, ref]);
 }
 

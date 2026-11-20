@@ -131,7 +131,7 @@ O dev mapeia os códigos da API para essas chaves (`email_em_uso` de `POST /sess
   - "Falta pouco!" abre com o foco no título (`Formulario`/`Cabecalho` com `focarTituloAoMontar`).
   - Ao cancelar a "Falta pouco!", a tela de origem volta com o foco no "Continuar com Google" (`focarGoogleAoMontar`, que o contêiner passa só nesse retorno).
   - Bloco de reautenticação: confirmado, o foco vai ao texto "Confirmado com Google: {email}"; de volta a pendente com erro, ao botão "Confirmar com Google" (o erro abaixo dele é anunciado pela live region).
-  - O foco usa `AccessibilityInfo.sendAccessibilityEvent(ref, 'focus')` (hook `useFocarQuando`).
+  - O foco usa `AccessibilityInfo.sendAccessibilityEvent(ref, 'focus')` (hook `useFocarQuando`) com 500 ms de espera (`ATRASO_DO_FOCO_MS`), porque no Android o foco imediato se perde durante a montagem e a animação da tela (D1).
 - **Sem desafio cognitivo** (3.3.8): o seletor do sistema não exige memorizar nada.
 - **Fonte 1,3 em 360 dp (D74):** largura útil 312; "Continuar com Google" com o "G" cabe numa linha (cerca de 230). Com fonte maior, quebra em duas linhas centralizadas, nunca com reticências; tudo rola.
 - **Movimento:** o spinner fica com "reduzir movimento" (é estado); o botão não usa escala.

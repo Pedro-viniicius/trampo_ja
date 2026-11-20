@@ -14,6 +14,7 @@ import LayoutDaAreaAutenticada from '../../app/(app)/_layout';
 import RotaDeContaEPrivacidade from '../../app/(app)/perfil/conta';
 import RotaDeExcluirConta from '../../app/(app)/perfil/excluir';
 import RotaDeExportarDados from '../../app/(app)/perfil/exportar';
+import { ATRASO_DO_FOCO_MS } from '../../componentes/utilitarios';
 import { criarArmazenamentoEmMemoria } from '../../estado/armazenamento-token';
 import { useMeuPerfil } from '../../estado/consultas/perfil';
 import { compartilharExportacao } from '../../estado/exportacao';
@@ -735,6 +736,13 @@ function capturarFoco(): unknown[] {
   return focados;
 }
 
+/** Deixa passar o atraso do foco (`useFocarQuando`). */
+async function passarOAtrasoDoFoco() {
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(ATRASO_DO_FOCO_MS);
+  });
+}
+
 /** Rótulo de quem recebeu o foco (o elemento nativo leva as props). */
 function rotuloDoFocado(alvo: unknown): unknown {
   const props = (alvo as { props?: Record<string, unknown> }).props ?? {};
@@ -754,6 +762,7 @@ describe('foco ao cancelar a "Falta pouco!" (D1)', () => {
       const pressionarVoltar = capturarVoltarDoSistema();
       await abrirPublico(url, { fetch: respostasDaPrimeiraEntrada() });
       await screen.findByRole('button', { name: tGoogle.continuar });
+      await passarOAtrasoDoFoco();
       expect(focados.map(rotuloDoFocado)).not.toContain(tGoogle.continuar);
 
       await continuarComGoogle();
@@ -768,6 +777,7 @@ describe('foco ao cancelar a "Falta pouco!" (D1)', () => {
       }
 
       await screen.findByRole('button', { name: tGoogle.continuar });
+      await passarOAtrasoDoFoco();
       // Uma vez só, e no botão do Google.
       expect(focados.map(rotuloDoFocado)).toEqual([tGoogle.continuar]);
     },
@@ -789,6 +799,7 @@ describe('foco ao cancelar a "Falta pouco!" (D1)', () => {
     expect(
       await screen.findByText(textos.erros.email_nao_verificado),
     ).toBeOnTheScreen();
+    await passarOAtrasoDoFoco();
     expect(focados.map(rotuloDoFocado)).not.toContain(tGoogle.continuar);
   });
 });

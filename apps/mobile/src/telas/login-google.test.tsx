@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import { BotaoDoGoogle, ConfirmacaoComGoogle } from '../componentes';
+import { ATRASO_DO_FOCO_MS } from '../componentes/utilitarios';
 import { cores } from '../tema/tokens';
 import { textos } from '../textos/pt-BR';
 import {
@@ -545,7 +546,13 @@ describe('CA103 (D80): reautenticação com Google em Excluir e Exportar', () =>
 
 describe('D1/D5: foco do leitor de tela', () => {
   let focados: unknown[] = [];
+  /** Deixa passar o atraso do foco (`useFocarQuando`). */
+  const passarOAtrasoDoFoco = () =>
+    act(() => {
+      jest.advanceTimersByTime(ATRASO_DO_FOCO_MS);
+    });
   beforeEach(() => {
+    jest.useFakeTimers();
     focados = [];
     jest
       .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
@@ -553,7 +560,10 @@ describe('D1/D5: foco do leitor de tela', () => {
         if (evento === 'focus') focados.push(alvo);
       });
   });
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
 
   /** Rótulo (botão) ou texto (título) de quem recebeu o foco. */
   const rotuloDe = (alvo: unknown) => {
@@ -576,7 +586,94 @@ describe('D1/D5: foco do leitor de tela', () => {
         onPolitica={noop}
       />,
     );
+    expect(focados).toHaveLength(0);
+    await passarOAtrasoDoFoco();
     focouSo(textos.concluirCadastroGoogle.titulo);
+  });
+
+  it('o foco só vem depois do atraso; desmontar antes do prazo não foca (guarda do ref)', async () => {
+    const tela = (
+      <ConcluirCadastroComGoogle
+        email="maria@exemplo.com"
+        criando={false}
+        onCriarConta={noop}
+        onCancelar={noop}
+        onTermos={noop}
+        onPolitica={noop}
+      />
+    );
+    const primeira = await render(tela);
+    await act(() => {
+      jest.advanceTimersByTime(ATRASO_DO_FOCO_MS - 1);
+    });
+    expect(focados).toHaveLength(0);
+    await act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(focados).toHaveLength(1);
+
+    focados = [];
+    jest.mocked(AccessibilityInfo.sendAccessibilityEvent).mockClear();
+    await primeira.unmount();
+    const segunda = await render(tela);
+    await act(() => {
+      jest.advanceTimersByTime(ATRASO_DO_FOCO_MS - 1);
+    });
+    await segunda.unmount();
+    await passarOAtrasoDoFoco();
+    expect(focados).toHaveLength(0);
+    expect(AccessibilityInfo.sendAccessibilityEvent).not.toHaveBeenCalled();
+  });
+
+  it('ConfirmacaoComGoogle: `ativo` virar falso antes do prazo, com o botão ainda montado, cancela o foco', async () => {
+    const erro = textos.erros.google_nao_confere;
+    const { rerender } = await render(
+      <ConfirmacaoComGoogle
+        situacao="pendente"
+        erro={erro}
+        disponivel
+        onConfirmar={noop}
+      />,
+    );
+    await act(() => {
+      jest.advanceTimersByTime(ATRASO_DO_FOCO_MS - 1);
+    });
+    await rerender(
+      <ConfirmacaoComGoogle
+        situacao="aguardando"
+        erro={erro}
+        disponivel
+        onConfirmar={noop}
+      />,
+    );
+    await passarOAtrasoDoFoco();
+    expect(focados).toHaveLength(0);
+  });
+
+  it('ConfirmacaoComGoogle: `chave` nova (outro erro) antes do prazo reinicia a espera, com um foco só', async () => {
+    const primeiro = textos.erros.google_nao_confere;
+    const segundo = textos.erros.google_indisponivel;
+    const desenhar = (erro: string) => (
+      <ConfirmacaoComGoogle
+        situacao="pendente"
+        erro={erro}
+        disponivel
+        onConfirmar={noop}
+      />
+    );
+    const { rerender } = await render(desenhar(primeiro));
+    await act(() => {
+      jest.advanceTimersByTime(ATRASO_DO_FOCO_MS - 1);
+    });
+    await rerender(desenhar(segundo));
+    await act(() => {
+      jest.advanceTimersByTime(ATRASO_DO_FOCO_MS - 1);
+    });
+    expect(focados).toHaveLength(0);
+    await act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    focouSo(g.confirmar);
   });
 
   it.each([
@@ -597,14 +694,18 @@ describe('D1/D5: foco do leitor de tela', () => {
       const props = { googleDisponivel: true, onContinuarComGoogle: noop };
       const { unmount } = await render(desenhar(props));
       expect(focados).toHaveLength(0);
+      await passarOAtrasoDoFoco();
+      expect(focados).toHaveLength(0);
       await unmount();
       await render(desenhar({ ...props, focarGoogleAoMontar: true }));
+      await passarOAtrasoDoFoco();
       focouSo(g.continuar);
     },
   );
 
   it('`focarGoogleAoMontar` sem o Google disponível não foca nada', async () => {
     await render(<Entrar {...baseDeEntrar} focarGoogleAoMontar />);
+    await passarOAtrasoDoFoco();
     expect(focados).toHaveLength(0);
   });
 
@@ -616,6 +717,7 @@ describe('D1/D5: foco do leitor de tela', () => {
         onConfirmar={noop}
       />,
     );
+    await passarOAtrasoDoFoco();
     expect(focados).toHaveLength(0);
     await rerender(
       <ConfirmacaoComGoogle
@@ -625,6 +727,7 @@ describe('D1/D5: foco do leitor de tela', () => {
         onConfirmar={noop}
       />,
     );
+    await passarOAtrasoDoFoco();
     focouSo(textos.confirmacaoGoogle.confirmado('maria@exemplo.com'));
     focados = [];
     await rerender(
@@ -635,6 +738,7 @@ describe('D1/D5: foco do leitor de tela', () => {
         onConfirmar={noop}
       />,
     );
+    await passarOAtrasoDoFoco();
     focouSo(g.confirmar);
   });
 });
