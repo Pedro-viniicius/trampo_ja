@@ -161,6 +161,33 @@ describe('lerEntradaDeAvaliacao', () => {
     ]);
   });
 
+  it.each([
+    ['com bidi override', 'Ótimo \u202e'],
+    ['com espaço de largura zero', 'Ó\u200btimo'],
+    ['com controle C0', 'Ótimo\u0008'],
+    ['com BOM', '\ufeffÓtimo'],
+  ])('CA8 — comentário %s → invalido', (_caso, comentario) => {
+    expect(camposDoErro({ trampoId: TRAMPO, nota: 3, comentario })).toEqual([
+      { campo: 'comentario', motivo: 'invalido' },
+    ]);
+  });
+
+  it('CA8 — comentário aceita quebra de linha e emoji com ZWJ, e sai em NFC', () => {
+    const familia = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    const comentario = `Muito bom!\nA família ${familia} aprovou.`;
+    expect(
+      lerEntradaDeAvaliacao({ trampoId: TRAMPO, nota: 5, comentario })
+        .comentario,
+    ).toBe(comentario);
+    expect(
+      lerEntradaDeAvaliacao({
+        trampoId: TRAMPO,
+        nota: 5,
+        comentario: 'cafe\u0301',
+      }).comentario,
+    ).toBe('caf\u00e9');
+  });
+
   it('lista todos os campos inválidos juntos, sem o valor recebido', () => {
     const comentario = `segredo-${'x'.repeat(600)}`;
     let erro: unknown;

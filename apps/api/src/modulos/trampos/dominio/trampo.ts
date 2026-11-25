@@ -135,6 +135,7 @@ export function lerCamposDoTrampo(entrada: EntradaDeTrampo): CamposDoTrampo {
 
   const titulo = lerTexto(
     entrada.titulo,
+    'curto',
     TITULO_TAMANHO.min,
     TITULO_TAMANHO.max,
   );
@@ -143,6 +144,7 @@ export function lerCamposDoTrampo(entrada: EntradaDeTrampo): CamposDoTrampo {
   }
   const descricao = lerTexto(
     entrada.descricao,
+    'longo',
     DESCRICAO_TAMANHO.min,
     DESCRICAO_TAMANHO.max,
   );
@@ -161,6 +163,7 @@ export function lerCamposDoTrampo(entrada: EntradaDeTrampo): CamposDoTrampo {
 
   const cidade = lerTexto(
     entrada.cidade,
+    'curto',
     CIDADE_TAMANHO.min,
     CIDADE_TAMANHO.max,
   );

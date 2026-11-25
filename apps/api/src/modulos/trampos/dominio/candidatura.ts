@@ -5,7 +5,11 @@ import {
   type MotivoDeCampo,
 } from '../../../compartilhado/dominio/erros.js';
 import type { Relogio } from '../../../compartilhado/dominio/relogio.js';
-import { contemCaractereNulo } from '../../../compartilhado/dominio/texto.js';
+import {
+  prepararTexto,
+  type TipoDeTexto,
+  textoInvalido,
+} from '../../../compartilhado/dominio/texto.js';
 
 export type StatusDaCandidatura = 'pendente' | 'aceita' | 'recusada';
 
@@ -14,7 +18,7 @@ export interface Candidatura {
   readonly id: string;
   readonly trampoId: string;
   readonly freelancerId: string;
-  /** Texto livre do freelancer, já aparado (dado pessoal: nunca vai para log). */
+  /** Texto livre do freelancer, em NFC e aparado (dado pessoal: nunca vai para log). */
   readonly mensagem: string;
   readonly valorPropostoCentavos: number;
   readonly status: StatusDaCandidatura;
@@ -41,22 +45,29 @@ function contarCaracteres(texto: string): number {
 }
 
 /**
- * Lê um texto obrigatório: apara as pontas e confere o tamanho.
- * Ausente ou só espaços é `obrigatorio`; fora do tamanho é `tamanho`; outro
- * tipo ou caractere nulo (que o Postgres recusa) é `invalido`.
+ * Lê um texto obrigatório: normaliza em NFC, apara as pontas e confere o
+ * tamanho. Ausente ou só espaços é `obrigatorio`; fora do tamanho é
+ * `tamanho`; outro tipo ou caractere proibido para o tipo de texto
+ * (`textoInvalido`: controle, inclusive o nulo que o Postgres recusa, bidi,
+ * invisível) é `invalido`. `tipo`: campo de uma linha (título, cidade) ou
+ * texto longo (descrição, mensagem).
  */
 export function lerTexto(
   bruto: unknown,
+  tipo: TipoDeTexto,
   min: number,
   max: number,
 ): Leitura<string> {
   if (bruto === undefined || bruto === null) {
     return { ok: false, motivo: 'obrigatorio' };
   }
-  if (typeof bruto !== 'string' || contemCaractereNulo(bruto)) {
+  if (typeof bruto !== 'string') {
     return { ok: false, motivo: 'invalido' };
   }
-  const valor = bruto.trim();
+  if (textoInvalido(bruto, tipo)) {
+    return { ok: false, motivo: 'invalido' };
+  }
+  const valor = prepararTexto(bruto);
   if (valor === '') {
     return { ok: false, motivo: 'obrigatorio' };
   }
@@ -96,6 +107,7 @@ export function criarCandidatura(
   const problemas: CampoInvalido[] = [];
   const mensagem = lerTexto(
     entrada.mensagem,
+    'longo',
     MENSAGEM_TAMANHO.min,
     MENSAGEM_TAMANHO.max,
   );

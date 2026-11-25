@@ -8,8 +8,8 @@ import {
 } from '../../../compartilhado/dominio/erros.js';
 import type { Relogio } from '../../../compartilhado/dominio/relogio.js';
 import {
-  contemCaractereNulo,
   normalizarTexto,
+  textoLongoInvalido,
 } from '../../../compartilhado/dominio/texto.js';
 import type {
   CursorDeBusca,
@@ -78,8 +78,11 @@ function lerVersaoDaEdicao(bruta: unknown): number {
 
 /**
  * Texto opcional de filtro: ausente ou vazio (depois de normalizar) é ignorado.
- * O tamanho é medido depois de normalizar, como em `trampos`; caractere nulo
- * (que o Postgres recusa) é `invalido`.
+ * O tamanho é medido depois de normalizar, como em `trampos`; caractere
+ * proibido em texto longo (`textoLongoInvalido`: controle que não é quebra de
+ * linha nem tab, inclusive o nulo que o Postgres recusa, bidi, invisível) é
+ * `invalido`. Nada é gravado, por isso a régua é a do texto longo, a mais
+ * branda.
  */
 function lerFiltroDeTexto(
   campo: string,
@@ -90,7 +93,7 @@ function lerFiltroDeTexto(
   if (bruto === undefined || bruto === null) {
     return undefined;
   }
-  if (typeof bruto !== 'string' || contemCaractereNulo(bruto)) {
+  if (typeof bruto !== 'string' || textoLongoInvalido(bruto)) {
     erros.push({ campo, motivo: 'invalido' });
     return undefined;
   }

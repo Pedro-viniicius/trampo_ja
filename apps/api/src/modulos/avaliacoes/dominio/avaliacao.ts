@@ -2,7 +2,10 @@ import {
   type CampoInvalido,
   ErroDeValidacao,
 } from '../../../compartilhado/dominio/erros.js';
-import { contemCaractereNulo } from '../../../compartilhado/dominio/texto.js';
+import {
+  prepararTexto,
+  textoLongoInvalido,
+} from '../../../compartilhado/dominio/texto.js';
 
 /** Papel de quem recebe a avaliação no trampo (coluna `papel_do_avaliado`). */
 export type PapelDoAvaliado = 'freela' | 'contratante';
@@ -169,8 +172,9 @@ function lerDestaques(
 
 /**
  * Comentário opcional: ausente, nulo ou só espaços vale `null`. Outro tipo ou
- * caractere nulo → `invalido`; acima de 500 pontos de código depois de
- * aparado → `tamanho` (conta como o `char_length` da check da tabela).
+ * caractere proibido em texto longo (`textoLongoInvalido`) → `invalido`;
+ * acima de 500 pontos de código depois de NFC e aparado → `tamanho` (conta
+ * como o `char_length` da check da tabela).
  */
 function lerComentario(
   bruto: unknown,
@@ -179,11 +183,11 @@ function lerComentario(
   if (bruto === undefined || bruto === null) {
     return null;
   }
-  if (typeof bruto !== 'string' || contemCaractereNulo(bruto)) {
+  if (typeof bruto !== 'string' || textoLongoInvalido(bruto)) {
     problemas.push({ campo: 'comentario', motivo: 'invalido' });
     return null;
   }
-  const aparado = bruto.trim();
+  const aparado = prepararTexto(bruto);
   if (aparado === '') {
     return null;
   }

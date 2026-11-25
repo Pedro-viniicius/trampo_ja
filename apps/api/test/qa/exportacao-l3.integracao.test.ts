@@ -253,9 +253,10 @@ describe('CA48 — a borda do teto de 10 MiB, medida no banco', () => {
       const ana = await criarUsuarioComSenha(app());
       const bruno = await criarUsuarioComSenha(app());
       const trampoDaAna = await trampoDireto(ana.contaId, 'Trampo da Ana');
-      // A candidatura do Bruno, com texto longo, no trampo da Ana não é da Ana.
+      // A candidatura do Bruno, com texto longo (o máximo que o check da 0011
+      // aceita), no trampo da Ana não é da Ana.
       await candidaturaDireta(trampoDaAna, bruno.contaId);
-      await sql`update candidaturas set mensagem = repeat('c', 4000)`.execute(
+      await sql`update candidaturas set mensagem = repeat('c', 2000)`.execute(
         bancoDeTeste(),
       );
 
@@ -267,7 +268,7 @@ describe('CA48 — a borda do teto de 10 MiB, medida no banco', () => {
 
       expect(exportada.status).toBe(200);
       expect(exportada.texto).not.toContain('cccc');
-      // Só o trampo (texto + 256), nada das 4000 letras da candidatura do Bruno.
+      // Só o trampo (texto + 256), nada das 2000 letras da candidatura do Bruno.
       expect(medidaDaAna).toBeLessThan(1000);
     },
     TEMPO_COM_HASH,
@@ -284,7 +285,8 @@ describe('CA48 — a medida cobre o que a exportação serializa', () => {
       const longo = texto.repeat(30);
       const trampos = [];
       for (let i = 0; i < 5; i += 1) {
-        trampos.push(await trampoDireto(bruno.contaId, `${longo} ${i}`));
+        // Título no limite do check da 0011 (80); o texto longo vai na descrição.
+        trampos.push(await trampoDireto(bruno.contaId, `${texto} ${i}`));
       }
       await sql`update trampos set descricao = ${longo}`.execute(
         bancoDeTeste(),

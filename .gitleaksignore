@@ -1,0 +1,4 @@
+# Falsos positivos conferidos à mão (vistoria de segurança, 2026-11-25).
+# Só entra aqui valor fictício de teste; segredo real se revoga, nunca se ignora.
+# JWT fictício (cabeçalho {"alg":"RS256"} + "reautenticacao.assinatura") no teste do redact do logger.
+9615e3ea14e52dddb2256c2c6ff227a6ad790bd5:apps/api/src/compartilhado/http/logger.test.ts:generic-api-key:374

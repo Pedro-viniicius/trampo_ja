@@ -736,6 +736,23 @@ describe('busca de trampos (CA4 e CA7)', () => {
     ]);
   });
 
+  it('CA8 — Dado texto ou cidade com bidi override ou largura zero, quando busca, então recebe invalido no campo', async () => {
+    const erro = await rejeicao(
+      casos.buscarTrampos({ texto: 'pin\u202etura', cidade: 'Lav\u200bras' }),
+    );
+    expect((erro as ErroDeValidacao).campos).toEqual([
+      { campo: 'texto', motivo: 'invalido' },
+      { campo: 'cidade', motivo: 'invalido' },
+    ]);
+  });
+
+  it('CA8 — Dado texto com quebra de linha, quando busca, então aceita (nada é gravado; a busca colapsa os espaços)', async () => {
+    await publicar();
+    await expect(
+      casos.buscarTrampos({ texto: 'pintar\na' }),
+    ).resolves.toBeInstanceOf(Array);
+  });
+
   it('CA7 — Dado texto com espaços repetidos, quando busca, então o tamanho é medido depois de normalizar', async () => {
     await publicar();
     expect(

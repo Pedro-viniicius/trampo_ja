@@ -57,6 +57,37 @@ describe('criarCandidatura', () => {
     ]);
   });
 
+  it('CA8 — aceita mensagem com quebras de linha e emoji com ZWJ', () => {
+    const familia = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    const mensagem = `Olá!\nPosso começar amanhã.\r\nAbraço da família ${familia}`;
+    const c = criarCandidatura(
+      't1',
+      'f1',
+      { mensagem, valorPropostoCentavos: 5000 },
+      relogio,
+    );
+    expect(c.mensagem).toBe(mensagem);
+  });
+
+  it.each([
+    ['nulo', '\u0000'],
+    ['bidi override', '\u202e'],
+    ['isolate', '\u2066'],
+    ['espaço de largura zero', '\u200b'],
+    ['BOM', '\ufeff'],
+    ['controle C1', '\u0085'],
+  ])('CA8 — recusa mensagem com %s, com invalido', (_nome, caractere) => {
+    const campos = camposDoErro(() =>
+      criarCandidatura(
+        't1',
+        'f1',
+        { mensagem: `Posso${caractere} fazer`, valorPropostoCentavos: 1 },
+        relogio,
+      ),
+    );
+    expect(campos).toEqual([{ campo: 'mensagem', motivo: 'invalido' }]);
+  });
+
   it('recusa mensagem acima de 2000 caracteres', () => {
     const campos = camposDoErro(() =>
       criarCandidatura(
@@ -72,26 +103,82 @@ describe('criarCandidatura', () => {
 
 describe('lerTexto', () => {
   it('trata ausente, vazio, tipo errado e tamanho', () => {
-    expect(lerTexto(undefined, 1, 5)).toEqual({
+    expect(lerTexto(undefined, 'curto', 1, 5)).toEqual({
       ok: false,
       motivo: 'obrigatorio',
     });
-    expect(lerTexto(null, 1, 5)).toEqual({ ok: false, motivo: 'obrigatorio' });
-    expect(lerTexto('  ', 1, 5)).toEqual({ ok: false, motivo: 'obrigatorio' });
-    expect(lerTexto(42, 1, 5)).toEqual({ ok: false, motivo: 'invalido' });
-    expect(lerTexto('abcdef', 1, 5)).toEqual({ ok: false, motivo: 'tamanho' });
-    expect(lerTexto('a', 2, 5)).toEqual({ ok: false, motivo: 'tamanho' });
-    expect(lerTexto(' abcde ', 2, 5)).toEqual({ ok: true, valor: 'abcde' });
+    expect(lerTexto(null, 'curto', 1, 5)).toEqual({
+      ok: false,
+      motivo: 'obrigatorio',
+    });
+    expect(lerTexto('  ', 'curto', 1, 5)).toEqual({
+      ok: false,
+      motivo: 'obrigatorio',
+    });
+    expect(lerTexto(42, 'curto', 1, 5)).toEqual({
+      ok: false,
+      motivo: 'invalido',
+    });
+    expect(lerTexto('abcdef', 'curto', 1, 5)).toEqual({
+      ok: false,
+      motivo: 'tamanho',
+    });
+    expect(lerTexto('a', 'curto', 2, 5)).toEqual({
+      ok: false,
+      motivo: 'tamanho',
+    });
+    expect(lerTexto(' abcde ', 'curto', 2, 5)).toEqual({
+      ok: true,
+      valor: 'abcde',
+    });
   });
 
   it('conta pontos de código, não unidades UTF-16', () => {
-    expect(lerTexto('😀😀', 2, 2)).toEqual({ ok: true, valor: '😀😀' });
+    expect(lerTexto('😀😀', 'curto', 2, 2)).toEqual({
+      ok: true,
+      valor: '😀😀',
+    });
   });
 
   it('recusa caractere nulo, em qualquer posição, com invalido', () => {
     for (const texto of ['oi\u0000oi', '\u0000abc', 'abc\u0000', '\u0000']) {
-      expect(lerTexto(texto, 1, 50)).toEqual({ ok: false, motivo: 'invalido' });
+      for (const tipo of ['curto', 'longo'] as const) {
+        expect(lerTexto(texto, tipo, 1, 50)).toEqual({
+          ok: false,
+          motivo: 'invalido',
+        });
+      }
     }
+  });
+
+  it('CA8 — campo curto recusa quebra de linha, bidi e invisíveis; o longo aceita quebra de linha e ZWJ', () => {
+    expect(lerTexto('Linha\num', 'curto', 1, 50)).toEqual({
+      ok: false,
+      motivo: 'invalido',
+    });
+    expect(lerTexto('Linha\num', 'longo', 1, 50)).toEqual({
+      ok: true,
+      valor: 'Linha\num',
+    });
+    expect(lerTexto('\u200b\u200b\u200b', 'curto', 1, 50)).toEqual({
+      ok: false,
+      motivo: 'invalido',
+    });
+    for (const tipo of ['curto', 'longo'] as const) {
+      expect(lerTexto('Pintura \u202egnp.exe', tipo, 1, 50)).toEqual({
+        ok: false,
+        motivo: 'invalido',
+      });
+    }
+  });
+
+  it('CA8 — normaliza em NFC antes de medir e de devolver', () => {
+    // "é" em NFD (e + acento) são 2 pontos de código; em NFC, 1.
+    const nfd = 'cafe\u0301s';
+    expect(lerTexto(nfd, 'curto', 5, 5)).toEqual({
+      ok: true,
+      valor: 'caf\u00e9s',
+    });
   });
 });
 

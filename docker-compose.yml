@@ -3,7 +3,9 @@
 # O init.sql só roda na criação do volume; para recriar: docker compose down -v
 services:
   banco:
-    image: postgres:16
+    # Fixada por digest (S-D10): a tag 16 muda sem aviso. Para atualizar: docker pull postgres:16 e
+    # docker image inspect postgres:16 --format '{{index .RepoDigests 0}}'.
+    image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
     environment:
       POSTGRES_USER: trampoja
       # Senha só de desenvolvimento local (a mesma de apps/api/.env.example). Não é segredo de produção.

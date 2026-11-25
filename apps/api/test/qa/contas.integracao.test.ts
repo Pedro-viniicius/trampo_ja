@@ -96,8 +96,9 @@ describe('CA1 — cadastro', () => {
   it(
     'senha: 8 e 128 caracteres passam; 7 e 129 dão 400 no campo senha',
     async () => {
+      // "xxxxxxxx" é senha comum (CA7): o bloco de 8 não está na lista.
       for (const tamanho of [8, 128]) {
-        const r = await cadastrar(emailNovo(), 'x'.repeat(tamanho));
+        const r = await cadastrar(emailNovo(), 'kq7vxm2p'.repeat(tamanho / 8));
         expect(r.status, `tamanho ${tamanho}`).toBe(201);
       }
       for (const tamanho of [7, 129, 1000]) {
@@ -154,8 +155,8 @@ describe('CA1 — cadastro', () => {
       const dominio = '@exemplo.test';
       const longo = `${'a'.repeat(254 - dominio.length)}${dominio}`;
       expect(longo).toHaveLength(254);
-      expect((await cadastrar(longo, 'abcdefgh')).status).toBe(201);
-      const demais = await cadastrar(`b${longo}`, 'abcdefgh');
+      expect((await cadastrar(longo, 'kq7vxm2p')).status).toBe(201);
+      const demais = await cadastrar(`b${longo}`, 'kq7vxm2p');
       expect(demais.status).toBe(400);
       expect(demais.corpo).toEqual({
         erro: 'dados_invalidos',
@@ -460,7 +461,7 @@ describe('CA14 — cabeçalho, método e corpo', () => {
     expect(r.status).toBe(400);
   });
 
-  it('corpo acima de 1 MiB: 413 corpo_grande_demais, nada é processado', async () => {
+  it('corpo acima de 64 KiB: 413 corpo_grande_demais, nada é processado', async () => {
     const r = await pedir(app, 'POST', '/contas', {
       corpoBruto: JSON.stringify({
         email: emailNovo(),

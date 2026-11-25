@@ -50,6 +50,7 @@ const ROTAS_PROTEGIDAS = [
 type Metodo = (typeof ROTAS_PROTEGIDAS)[number]['metodo'];
 
 let app: FastifyInstance | undefined;
+let chamadasComSchema = 0;
 
 afterEach(async () => {
   await app?.close();
@@ -70,8 +71,10 @@ function limitesCom(
 
 /**
  * Fastify mínimo na ordem da composição: o `@fastify/rate-limit` registrado,
- * o hook `preHandler` em todas as rotas, a autenticação real no `onRequest`
- * das protegidas e uma rota pública (`POST /contas`) sem `contaId`.
+ * o hook `preValidation` em todas as rotas, a autenticação real no `onRequest`
+ * das protegidas e uma rota pública (`POST /contas`) sem `contaId`. A rota
+ * protegida `POST /com-schema` (grupo `escrita`) tem schema de corpo e conta
+ * as chamadas que chegam ao handler em `chamadasComSchema`.
  */
 interface OpcoesDoTeste {
   readonly limites?: LimitesPorConta;
@@ -93,13 +96,30 @@ async function montar({
   const servidor = criarServidor({ logger });
   app = servidor;
   await servidor.register(rateLimit, { global: false });
-  servidor.addHook('preHandler', criarLimitePorConta(servidor, limites));
+  servidor.addHook('preValidation', criarLimitePorConta(servidor, limites));
   servidor.post('/contas', async () => ({ ok: true }));
+  chamadasComSchema = 0;
   await servidor.register(async (protegido) => {
     protegido.addHook('onRequest', exigirAutenticacao(validarSessao));
     for (const { metodo, url } of ROTAS_PROTEGIDAS) {
       protegido.route({ method: metodo, url, handler: async () => ({}) });
     }
+    protegido.post(
+      '/com-schema',
+      {
+        schema: {
+          body: {
+            type: 'object',
+            required: ['a'],
+            properties: { a: { type: 'string' } },
+          },
+        },
+      },
+      async () => {
+        chamadasComSchema += 1;
+        return {};
+      },
+    );
   });
   await servidor.ready();
   return servidor;
@@ -502,6 +522,34 @@ describe('CA20 — criarLimitePorConta', () => {
     expect(
       (await pedir(servidor, 'PUT', '/perfis/eu', TOKEN_A)).statusCode,
     ).toBe(200);
+  });
+
+  it('CA5 (vistoria) — corpo recusado pelo schema também gasta o contador: depois de 3 recusas (400), o 4º pedido dá 429 antes do schema e do handler', async () => {
+    const servidor = await montar({ limites: limitesCom({ escrita: 3 }) });
+    const enviar = (corpo: Record<string, unknown>, token?: string) =>
+      servidor.inject({
+        method: 'POST',
+        url: '/com-schema',
+        headers:
+          token === undefined ? {} : { authorization: `Bearer ${token}` },
+        payload: corpo,
+      });
+
+    // Ordem: a autenticação vem antes de tudo e não gasta o contador.
+    expect((await enviar({ a: 'ok' })).statusCode).toBe(401);
+    const recusadas = await repetir(3, () => enviar({}, TOKEN_A));
+    expect(recusadas).toEqual([400, 400, 400]);
+
+    // O limite vem antes do schema: o inválido e o válido dão 429.
+    const invalida = await enviar({}, TOKEN_A);
+    expect(invalida.statusCode).toBe(429);
+    expect(invalida.json()).toEqual({ erro: 'muitas_requisicoes' });
+    expect(invalida.headers['retry-after']).toBe('60');
+    expect((await enviar({ a: 'ok' }, TOKEN_A)).statusCode).toBe(429);
+    expect(chamadasComSchema).toBe(0);
+    // A outra conta não é afetada e chega ao handler.
+    expect((await enviar({ a: 'ok' }, TOKEN_B)).statusCode).toBe(200);
+    expect(chamadasComSchema).toBe(1);
   });
 
   it.each([

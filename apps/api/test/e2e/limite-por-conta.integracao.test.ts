@@ -8,6 +8,9 @@
  *   automáticos) consome os contadores dos grupos de `gruposDaRota`, e só os
  *   dela; o teto diário (`mensagens_dia`) é só do envio de mensagem.
  * - O teto diário de mensagens (S1 da L1) soma-se aos 30/min, por conta.
+ * - O limite roda no `preValidation` (vistoria de segurança, CA5): depois da
+ *   autenticação e antes do schema, então o 400 do schema também gasta o
+ *   contador e o 401 não.
  * - As rotas públicas ficam sem limite por conta; `limitesPorConta: false` e
  *   `rateLimit: false` desligam o limite, inclusive o teto diário.
  */
@@ -77,8 +80,8 @@ type Metodo = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'HEAD';
 
 /**
  * Chama a rota com `:id`, `:cid`… trocados por uuids e corpo `{}` em
- * POST/PUT: tudo passa pelo schema e chega ao `preHandler` do limite (o
- * domínio responde depois com 400, 403 ou 404, sem efeito).
+ * POST/PUT: tudo chega ao `preValidation` do limite antes do schema (o
+ * schema ou o domínio respondem depois com 400, 403 ou 404, sem efeito).
  */
 function chamar(rota: RotaRegistrada, usuario: Usuario): Promise<Resposta> {
   return pedir(
@@ -194,7 +197,7 @@ describe('S1 (L1) — teto diário de mensagens por conta, somado aos 30/min', (
   const DIA_MS = 24 * 60 * 60_000;
 
   it(
-    'Dado o teto diário esgotado, quando a conta envia mais uma, então 429 com retry-after da janela de 24 h; o 400 do schema e o 401 não gastam o teto, a outra conta segue e abrir conversa e editar o perfil não são afetados',
+    'Dado o teto diário esgotado, quando a conta envia mais uma, então 429 com retry-after da janela de 24 h; o 401 não gasta o teto, o 400 do schema gasta (CA5 da vistoria), a outra conta segue e abrir conversa e editar o perfil não são afetados',
     async () => {
       aplicacao = await montar({
         rateLimit: undefined,
@@ -219,18 +222,22 @@ describe('S1 (L1) — teto diário de mensagens por conta, somado aos 30/min', (
         pedir(app(), 'POST', url, { token: usuario.token, corpo });
 
       for (let i = 0; i < 5; i++) {
-        const invalida = await enviar(ana, { texto: 'oi', extra: 1 });
-        expect(invalida.status, `corpo inválido ${i}`).toBe(400);
         const semToken = await pedir(app(), 'POST', url, {
           corpo: { texto: 'oi' },
         });
         expect(semToken.status, `sem token ${i}`).toBe(401);
       }
-      for (let i = 1; i <= 3; i++) {
+      // O limite vem antes do schema: o corpo inválido gasta 1 dos 3.
+      const invalida = await enviar(ana, { texto: 'oi', extra: 1 });
+      expect(invalida.status, 'corpo inválido').toBe(400);
+      for (let i = 1; i <= 2; i++) {
         const enviada = await enviar(ana, { texto: `Mensagem ${i}` });
         expect(enviada.status, `mensagem ${i}`).toBe(201);
       }
-      const bloqueada = await enviar(ana, { texto: 'Mensagem 4' });
+      // Esgotado, até o corpo inválido dá 429 (antes do schema).
+      const invalidaDepois = await enviar(ana, { texto: 'oi', extra: 1 });
+      expect(invalidaDepois.status, 'corpo inválido depois').toBe(429);
+      const bloqueada = await enviar(ana, { texto: 'Mensagem 3' });
 
       expect(bloqueada.status).toBe(429);
       expect(bloqueada.texto).toBe(MUITAS_REQUISICOES);
@@ -255,7 +262,7 @@ describe('S1 (L1) — teto diário de mensagens por conta, somado aos 30/min', (
       const autores = (lidas.corpo as { autorId: string }[]).map(
         (m) => m.autorId,
       );
-      expect(autores.filter((id) => id === ana.contaId)).toHaveLength(3);
+      expect(autores.filter((id) => id === ana.contaId)).toHaveLength(2);
     },
     TEMPO_COM_HASH,
   );
@@ -273,7 +280,7 @@ describe('CA20 — rotas públicas e desligamento', () => {
       const usuario = await criarUsuarioSemPerfil();
 
       for (let i = 0; i < 3; i++) {
-        // Recusado pelo domínio (depois do `preHandler`), sem rodar o scrypt.
+        // Rota pública: recusado pelo domínio, sem rodar o scrypt.
         const cadastro = await pedir(app(), 'POST', '/contas', {
           token: usuario.token,
           corpo: { email: 'sem-arroba', senha: 'senha-forte-123' },
@@ -325,7 +332,7 @@ describe('CA20 — rotas públicas e desligamento', () => {
           corpo: {},
         });
         expect(perfil.status, `escrita ${i}`).toBe(400);
-        // Conversa inexistente: passa pelo `preHandler` e para no domínio.
+        // Conversa inexistente: passa pelo `preValidation` e para no domínio.
         const mensagem = await pedir(
           app(),
           'POST',

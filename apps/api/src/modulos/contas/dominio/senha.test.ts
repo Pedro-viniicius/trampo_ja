@@ -1,7 +1,8 @@
 import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { ErroDeValidacao } from '../../../compartilhado/dominio/erros.js';
-import { formasDaSenha, Senha, tamanhoDaSenha } from './senha.js';
+import { ehSenhaComum, formasDaSenha, Senha, tamanhoDaSenha } from './senha.js';
+import { SENHAS_COMUNS } from './senhas-comuns.js';
 
 function camposDe(entrada: unknown): unknown {
   try {
@@ -17,7 +18,8 @@ function camposDe(entrada: unknown): unknown {
 
 describe('Senha', () => {
   it('aceita de 8 a 128 caracteres', () => {
-    expect(Senha.criar('a'.repeat(8)).revelar()).toBe('aaaaaaaa');
+    // "aaaaaaaa" tem 8 caracteres, mas é senha comum (CA7).
+    expect(Senha.criar('kq7vxm2p').revelar()).toBe('kq7vxm2p');
     expect(Senha.criar('a'.repeat(128)).revelar()).toHaveLength(128);
     expect(Senha.validar('segredo123')).toBeNull();
   });
@@ -82,6 +84,92 @@ describe('Senha', () => {
     }
     expect(mensagem).toContain('senha(tamanho)');
     expect(mensagem).not.toContain('curta');
+  });
+});
+
+describe('Senha comum (CA7)', () => {
+  it.each([
+    '12345678',
+    '123456789',
+    'password',
+    'PassWord',
+    'senha123',
+    'Senha1234',
+    'brasil123',
+    'mudar123',
+    'flamengo',
+    'CORINTHIANS',
+    'palmeiras',
+    'vasco123',
+    'gremio123',
+    'santos123',
+    'saopaulo',
+    'iloveyou',
+    'qwertyui',
+    'asdfghjk',
+    'abcd1234',
+    'aaaaaaaa',
+    'trustno1',
+  ])('recusa %j com motivo invalido no campo senha', (entrada) => {
+    expect(Senha.validar(entrada)).toBe('invalido');
+    expect(camposDe(entrada)).toEqual([{ campo: 'senha', motivo: 'invalido' }]);
+  });
+
+  it.each([
+    'trampoja',
+    'trampo ja',
+    'trampo123',
+    'trampoja123',
+    'Trampo Já',
+    'TRAMPOJÁ2026',
+    'minha senha do trampoja!',
+    'meu-trampo-ja-seguro',
+    'trampo_ja_99',
+  ])('recusa o nome do produto em qualquer parte: %j', (entrada) => {
+    expect(Senha.validar(entrada)).toBe('invalido');
+  });
+
+  it('compara a forma NFC: a mesma senha comum em NFD também é recusada', () => {
+    // "trampojá" com o "á" em NFD (a + acento combinante).
+    expect(Senha.validar('trampoja\u0301')).toBe('invalido');
+  });
+
+  it('o tamanho vem antes da lista: senha comum curta continua tamanho', () => {
+    expect(Senha.validar('123456')).toBe('tamanho');
+    expect(Senha.validar('senha')).toBe('tamanho');
+  });
+
+  it('aceita senha que só contém uma senha comum, sem ser igual a ela', () => {
+    expect(Senha.validar('12345678x')).toBeNull();
+    expect(Senha.validar('password!2')).toBeNull();
+    expect(Senha.validar('trampolim azul')).toBeNull();
+    expect(Senha.criar('segredo123').revelar()).toBe('segredo123');
+  });
+
+  it('a lista só tem textos de 8 ou mais caracteres, em minúsculas e sem sobras de espaço', () => {
+    expect(SENHAS_COMUNS.size).toBeGreaterThan(2000);
+    for (const senha of SENHAS_COMUNS) {
+      expect([...senha].length).toBeGreaterThanOrEqual(8);
+      expect(senha).toBe(senha.toLowerCase());
+      expect(senha).toBe(senha.trim());
+      expect(senha).toMatch(/^[\x20-\x7e]+$/);
+    }
+  });
+
+  it('ehSenhaComum confere em minúsculas, sem depender de quem chama', () => {
+    expect(ehSenhaComum('PASSWORD')).toBe(true);
+    expect(ehSenhaComum('kq7vxm2p')).toBe(false);
+  });
+
+  it('a mensagem do erro não traz a senha', () => {
+    let mensagem = '';
+    try {
+      Senha.criar('flamengo123');
+    } catch (erro) {
+      mensagem = `${(erro as Error).message} ${JSON.stringify(erro)}`;
+    }
+    expect(mensagem).toContain('senha(invalido)');
+    expect(mensagem).not.toContain('flamengo');
   });
 });
 

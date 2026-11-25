@@ -145,8 +145,35 @@ describe('contas: cadastro, entrada e sessão', () => {
     });
 
     it('CA1 — senha com exatamente 8 caracteres é aceita', async () => {
-      await casos.criarConta({ email: EMAIL, senha: '12345678' });
+      // "12345678" também tem 8, mas é senha comum (CA7).
+      await casos.criarConta({ email: EMAIL, senha: 'kq7vxm2p' });
       expect(contas.quantidade).toBe(1);
+    });
+
+    it.each(['12345678', 'senha123', 'Flamengo', 'trampoja', 'Trampo Já 2026'])(
+      'CA7 — Dado um visitante, quando ele se cadastra com a senha comum %j, então é recusado no campo senha com motivo invalido e nada é gravado',
+      async (senha) => {
+        const erro = await erroDe(casos.criarConta({ email: EMAIL, senha }));
+
+        expect(erro).toBeInstanceOf(ErroDeValidacao);
+        expect((erro as ErroDeValidacao).campos).toEqual([
+          { campo: 'senha', motivo: 'invalido' },
+        ]);
+        expect(erro.message).not.toContain(senha);
+        expect(contas.quantidade).toBe(0);
+        expect(sessoes.hashesGravados()).toEqual([]);
+      },
+    );
+
+    it('CA7 — senha comum e e-mail inválido vêm juntos num único erro', async () => {
+      const erro = await erroDe(
+        casos.criarConta({ email: 'sem-arroba', senha: 'password' }),
+      );
+
+      expect((erro as ErroDeValidacao).campos).toEqual([
+        { campo: 'email', motivo: 'invalido' },
+        { campo: 'senha', motivo: 'invalido' },
+      ]);
     });
 
     it('CA1 — senha com 7 caracteres é recusada no campo senha, motivo tamanho', async () => {
@@ -1526,6 +1553,24 @@ describe('contas: cadastro, entrada e sessão', () => {
         antiga.id,
       );
       await casos.excluirConta(antiga.id, { senha: NFD });
+      expect(dados.exclusoes).toEqual([antiga.id]);
+    });
+
+    it('CA7 — Dada uma conta antiga com senha comum, quando a dona entra, exporta e exclui com ela, então a lista não é conferida', async () => {
+      const comum = '12345678';
+      const antiga = Conta.criar({
+        email: Email.criar(EMAIL),
+        senhaHash: await hasher.gerarHash(comum),
+        criadaEm: relogio.agora(),
+      });
+      await contas.salvar(antiga);
+
+      const { token } = await casos.entrar({ email: EMAIL, senha: comum });
+      expect(await casos.validarSessao(token)).toBe(antiga.id);
+      expect((await exportarObjeto(casos, antiga.id, comum)).conta.id).toBe(
+        antiga.id,
+      );
+      await casos.excluirConta(antiga.id, { senha: comum });
       expect(dados.exclusoes).toEqual([antiga.id]);
     });
 

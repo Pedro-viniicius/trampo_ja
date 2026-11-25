@@ -262,6 +262,56 @@ describe('criarServico', () => {
   });
 });
 
+// Família com ZWJ: homem + ZWJ + mulher + ZWJ + menina.
+const FAMILIA = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+
+describe('criarServico — CA8, controles, bidi e invisíveis', () => {
+  it.each([
+    ['título com RLO', { titulo: 'Eletricista \u202egnp.exe' }, 'titulo'],
+    [
+      'título com quebra de linha',
+      { titulo: 'Eletricista\nresidencial' },
+      'titulo',
+    ],
+    ['título com ZWJ entre letras', { titulo: 'Eletri\u200Dcista' }, 'titulo'],
+    [
+      'cidade com espaço de largura zero',
+      { cidade: 'São\u200bPaulo' },
+      'cidade',
+    ],
+    ['descrição com marca RTL', { descricao: 'Tomadas \u200f' }, 'descricao'],
+    ['descrição com controle C1', { descricao: 'Tomadas\u0085' }, 'descricao'],
+  ] as const)('recusa %s com invalido', (_nome, alteracao, campo) => {
+    expect(camposDoErro({ ...VALIDA, ...alteracao })).toEqual([
+      { campo, motivo: 'invalido' },
+    ]);
+  });
+
+  it('a descrição aceita quebras de linha, tab e emoji com ZWJ', () => {
+    const descricao = `Tomadas e chuveiros.\r\n\t- Atendo a família ${FAMILIA}`;
+    expect(criarServico({ ...VALIDA, descricao }, CONTEXTO).descricao).toBe(
+      descricao,
+    );
+  });
+
+  it('grava em NFC e mede depois de normalizar', () => {
+    const servico = criarServico(
+      {
+        ...VALIDA,
+        titulo: 'Eletricista de Sa\u0303o Jose\u0301',
+        cidade: 'Sa\u0303o Paulo',
+      },
+      CONTEXTO,
+    );
+    expect(servico.titulo).toBe('Eletricista de S\u00e3o Jos\u00e9');
+    expect(servico.cidade).toBe('S\u00e3o Paulo');
+    const titulo = 'e\u0301'.repeat(LIMITES_DO_SERVICO.titulo.max);
+    expect(criarServico({ ...VALIDA, titulo }, CONTEXTO).titulo).toBe(
+      '\u00e9'.repeat(LIMITES_DO_SERVICO.titulo.max),
+    );
+  });
+});
+
 describe('editarServico (CA26)', () => {
   const ATUAL = criarServico(VALIDA, CONTEXTO);
 

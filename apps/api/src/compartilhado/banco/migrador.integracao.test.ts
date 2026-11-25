@@ -166,20 +166,31 @@ describe('migrações reais: down da 0010 com conta Google', () => {
       values (${contaId}, ${EMAIL}, null, now())`.execute(bancoDeTeste());
     await sql`insert into identidades_externas (conta_id, provedor, sub, criada_em)
       values (${contaId}, 'google', ${SUB}, now())`.execute(bancoDeTeste());
-    expect(await versaoAtual()).toBe('0010_identidades_externas');
+    // A 0011 (só checks e índices, sem dado) desce antes, para a 0010 ser a
+    // última; o `finally` a aplica de novo, para o banco de teste seguir no fim.
+    expect(await versaoAtual()).toBe('0011_limites_e_indices');
+    await reverterUma(bancoDeTeste());
+    try {
+      expect(await versaoAtual()).toBe('0010_identidades_externas');
 
-    const erro = await reverterUma(bancoDeTeste()).catch((e: unknown) => e);
+      const erro = await reverterUma(bancoDeTeste()).catch((e: unknown) => e);
 
-    expect(erro).toBeInstanceOf(ErroDeMigracao);
-    expect((erro as ErroDeMigracao).migracao).toBe('0010_identidades_externas');
-    expect((erro as ErroDeMigracao).codigo).toBe('MIGRACAO_0010_COM_DADOS');
-    expect(String(erro)).not.toContain(SUB);
-    expect(String(erro)).not.toContain(EMAIL);
-    expect(await versaoAtual()).toBe('0010_identidades_externas');
-    const { rows } = await sql<{ n: number }>`
-      select count(*)::int as n from identidades_externas`.execute(
-      bancoDeTeste(),
-    );
-    expect(rows[0]?.n).toBe(1);
+      expect(erro).toBeInstanceOf(ErroDeMigracao);
+      expect((erro as ErroDeMigracao).migracao).toBe(
+        '0010_identidades_externas',
+      );
+      expect((erro as ErroDeMigracao).codigo).toBe('MIGRACAO_0010_COM_DADOS');
+      expect(String(erro)).not.toContain(SUB);
+      expect(String(erro)).not.toContain(EMAIL);
+      expect(await versaoAtual()).toBe('0010_identidades_externas');
+      const { rows } = await sql<{ n: number }>`
+        select count(*)::int as n from identidades_externas`.execute(
+        bancoDeTeste(),
+      );
+      expect(rows[0]?.n).toBe(1);
+    } finally {
+      await migrarParaOFim(bancoDeTeste());
+    }
+    expect(await versaoAtual()).toBe('0011_limites_e_indices');
   });
 });

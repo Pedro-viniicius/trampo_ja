@@ -11,12 +11,25 @@ export interface OpcoesDasRotasDeBusca {
   readonly validarSessao: ValidarSessao;
 }
 
+const CAMPOS_DA_BUSCA = [
+  'texto',
+  'categoria',
+  'cidade',
+  'tipo',
+  'antesDe',
+  'limite',
+] as const;
+
 /**
  * Só os tipos: o domínio valida valores e tamanhos. `limite` chega como texto
- * numérico e é convertido na rota.
+ * numérico e é convertido na rota. Chave fora da lista dá 400
+ * `dados_invalidos` (`propertyNames`), como nas outras querystrings; o
+ * `additionalProperties: false` sozinho apagaria a chave em silêncio.
  */
 const QUERY_DA_BUSCA = {
   type: 'object',
+  additionalProperties: false,
+  propertyNames: { enum: CAMPOS_DA_BUSCA },
   properties: {
     texto: { type: 'string' },
     categoria: { type: 'string' },

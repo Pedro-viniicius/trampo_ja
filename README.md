@@ -19,6 +19,20 @@ pnpm test:integracao  # testes de integração e ponta a ponta (exigem o Postgre
 Um arquivo de teste isolado: `pnpm --filter api exec vitest run <caminho>`. Para um arquivo de integração, acrescente
 `--config vitest.integracao.config.ts`.
 
+### Segurança, CI e cadeia de suprimentos
+
+- **Política de divulgação:** `SECURITY.md`. **Incidente com dado pessoal:** `docs/seguranca/resposta-a-incidentes.md`
+  (prazos da Res. CD/ANPD 15/2024). **Registro das operações de tratamento (LGPD art. 37):**
+  `docs/seguranca/registro-de-operacoes.md`, que acompanha toda tabela nova com dado pessoal.
+- **CI** (`.github/workflows/ci.yml`): typecheck, lint, testes, `pnpm audit --prod --audit-level high`, integração com
+  Postgres efêmero e varredura de segredos (gitleaks), com `permissions: contents: read` e actions fixadas por SHA.
+  **Dependabot** (`.github/dependabot.yml`) abre PRs semanais (o SDK do Expo sobe em plano próprio).
+- **pnpm** (`pnpm-workspace.yaml`): `strictDepBuilds`, `blockExoticSubdeps` e `minimumReleaseAge` de 3 dias (versão
+  publicada há menos de 3 dias não instala) escritos de propósito; `overrides` fixam `node-forge` e `fast-uri`
+  corrigidos. Imagem nova do Postgres: troque o digest em `docker-compose.yml` e no CI.
+- O `.gitignore` cobre keystores, `credentials.json`, `google-services.json` e chaves; o Biome respeita o
+  `.gitignore` (a pasta `apps/mobile/android/` gerada fica fora do lint).
+
 ## Banco local (PostgreSQL 16 em Docker)
 
 O `docker-compose.yml` fica na raiz e cria os bancos `trampoja` (desenvolvimento) e `trampoja_teste` (testes de
@@ -227,7 +241,7 @@ pnpm --filter mobile typecheck   # gera os tipos das rotas (expo customize tscon
 pnpm --filter mobile lint        # Biome (inclui noConsole como erro)
 pnpm --filter mobile test        # jest-expo + Testing Library
 pnpm --filter mobile build       # expo export para Android em apps/mobile/dist (apague depois)
-EXPO_PUBLIC_API_URL=https://api.exemplo.com pnpm --filter mobile build:producao   # o mesmo, exigindo https://
+EXPO_PUBLIC_API_URL=https://api.exemplo.com pnpm --filter mobile build:producao   # o mesmo, exigindo https:// e textos legais finais
 ```
 
 Um arquivo de teste isolado: `pnpm --filter mobile exec jest <caminho>`. Na raiz, `pnpm typecheck|lint|test` rodam
@@ -241,6 +255,17 @@ build:producao`), e não no `apps/mobile/.env`: o Expo lê o `app.config.ts` (on
 o `.env`. O `build` comum não confere nada, para o `.env` de desenvolvimento poder usar `http://` na rede local.
 Apague o `dist/` depois, como no `build`. Os dois scripts passam `--clear` ao `expo export`: o cache do Metro não
 leva o valor de `EXPO_PUBLIC_API_URL` na chave, e sem limpar ele um build reaproveitaria a URL do build anterior.
+
+**Textos legais no build de produção (vistoria de segurança, S-D1).** Depois da URL, o `build:producao` lê
+`src/textos/legal.ts` e falha enquanto algum documento tiver `rascunho:` diferente de `false` ou sobrar marcador como
+`[NOME DO CONTROLADOR]` ou `[E-MAIL DE CONTATO]`. Hoje ele falha de propósito: o dono preenche os marcadores (nos `.md`
+de `docs/produto/legal/` e no `legal.ts`), a revisão jurídica aprova e só então `rascunho: false` libera o build.
+
+**Endurecimento do Android (vistoria de segurança).** `app.json` bloqueia permissões que o app não usa
+(`android.blockedPermissions`: `SYSTEM_ALERT_WINDOW`, armazenamento externo e biometria) e registra o plugin local
+`plugins/sem-miniatura-nos-recentes.js`, que desliga a miniatura do app na lista de recentes no Android 13+
+(`setRecentsScreenshotEnabled(false)`). O print continua liberado (sem `FLAG_SECURE`). O plugin falha o prebuild se a
+`MainActivity.kt` gerada mudar de formato.
 
 ### Estrutura
 
@@ -547,9 +572,13 @@ Regras que ligam os módulos:
 ## API HTTP
 
 JSON em todas as rotas. Valores em centavos (inteiros), datas em ISO 8601 e prazo como `YYYY-MM-DD` (anos de 1900
-a 9999). Textos são medidos em caracteres (pontos de código: um emoji conta 1), inclusive a senha; texto com o
-caractere nulo (`\u0000`) é recusado com 400 `invalido` no campo. Chave fora da lista no corpo dá 400
-`dados_invalidos`.
+a 9999). Textos são medidos em caracteres (pontos de código: um emoji conta 1), inclusive a senha, e gravados em NFC
+e aparados. Campos de uma linha (nome, cidade, título, habilidade) recusam caracteres de controle (inclusive quebra de
+linha), marcas e isolamentos de direção (bidi, como U+202E), invisíveis de largura zero (o ZWJ só passa entre dois
+emojis, como em 👨‍🔧 ou 🏳️‍🌈), U+00AD e U+2028/U+2029;
+textos longos (descrição, mensagem, mensagem da candidatura, comentário) aceitam `\n`, `\r`, `\t`, ZWJ e ZWNJ (emoji
+composto) e recusam o resto da lista. A recusa é 400 `invalido` no campo (`apps/api/src/compartilhado/dominio/texto.ts`).
+Chave fora da lista no corpo ou na querystring dá 400 `dados_invalidos`.
 
 ### Autenticação
 
@@ -557,6 +586,12 @@ caractere nulo (`\u0000`) é recusado com 400 `invalido` no campo. Chave fora da
 `Authorization: Bearer <token>`. Sem token, com token inválido, expirado ou revogado, a resposta é
 `401 {"erro":"nao_autenticado"}` (com `WWW-Authenticate: Bearer`). A sessão dura 30 dias; `DELETE /sessoes` revoga
 só a sessão do token enviado. O banco guarda só o SHA-256 do token.
+
+Senha nova (só no cadastro) tem de 8 a 128 caracteres e não pode ser uma senha comum: a lista embutida em
+`apps/api/src/modulos/contas/dominio/senhas-comuns.ts` (as senhas de 8 ou mais caracteres da lista 10k do SecLists,
+senhas comuns no Brasil e termos do produto), comparada em NFC e minúsculas, mais qualquer senha que contenha
+"trampoja"/"trampo já" (OWASP ASVS 6.2.4 e 6.2.11). A recusa é 400 `invalido` no campo `senha`, e o app mostra "Essa
+senha é muito comum…". O login e a reautenticação não conferem a lista: conta antiga com senha comum continua entrando.
 
 ### Formato de erro
 
@@ -570,11 +605,11 @@ valor enviado. Códigos gerais:
 | Status | `erro` | Quando |
 |---|---|---|
 | 400 | `dados_invalidos` | campo inválido, chave extra no corpo, tipo errado |
-| 400 | `requisicao_invalida` | JSON malformado |
+| 400 | `requisicao_invalida` | JSON malformado ou URL malformada (sem ecoar o caminho) |
 | 401 | `nao_autenticado` | sem sessão válida |
 | 404 | `nao_encontrado` | rota inexistente, recurso inexistente ou de outra pessoa |
 | 409 | código da regra | regra de domínio (ex.: `perfil_incompleto`, `email_em_uso`, `exportacao_grande`) |
-| 413 | `corpo_grande_demais` | corpo acima do limite do Fastify (1 MiB) |
+| 413 | `corpo_grande_demais` | corpo acima de 64 KiB |
 | 415 | `tipo_nao_suportado` | `Content-Type` que não é JSON nem `text/plain` (corpo `text/plain` dá 400 `dados_invalidos`) |
 | 429 | `muitas_requisicoes` | rate limit de cadastro ou entrada (por IP ou, na entrada, por e-mail e IP ou pelo teto da conta, D31) ou limite por conta nas rotas autenticadas (D29) |
 | 500 | `interno` | falha inesperada (o detalhe fica só no log, sem dado pessoal) |
@@ -771,7 +806,7 @@ Avaliações e equipe favorita (V2b, ADR-011 em `docs/produto/planos/visual-v2.m
 - **Campos (CA88):** `nota` é inteiro de 1 a 5. `destaques` (opcional, até 5, sem repetição) vêm da lista do papel
   avaliado: freela `pontual`, `organizado`, `rapido`, `educado`, `proativo`; contratante `pagamento_em_dia`,
   `ambiente_organizado`, `instrucoes_claras`, `respeitoso`, `pontual`. `comentario` é opcional, aparado, com 1 a
-  500 caracteres e sem o caractere nulo; é dado pessoal. O 400 lista os campos e nunca devolve o valor.
+  500 caracteres, seguindo a regra de texto longo de "API HTTP"; é dado pessoal. O 400 lista os campos e nunca devolve o valor.
 - **Lista (CA90):** `contaId` (uuid) e `papel` (`freela` ou `contratante`) são obrigatórios. Vêm as mais recentes
   primeiro, 20 por página (`limite` de 1 a 50); a próxima página usa `antesDe=<proximoCursor>`, que é `null` na
   última. Conta sem avaliação dá lista vazia, sem dizer se a conta existe.
@@ -781,6 +816,22 @@ Avaliações e equipe favorita (V2b, ADR-011 em `docs/produto/planos/visual-v2.m
 - **Favoritos (CA92):** favoritar exige candidatura em comum, em qualquer estado (como a conversa, D4); sem ela,
   404. Favoritar a si mesmo dá 409 `favorito_invalido`, e o teto é de 200 por conta (409 `limite_de_favoritos`). A
   lista é privada: a pessoa favoritada não é avisada nem vê quem a favoritou.
+
+### Cabeçalhos, tempos e limites do servidor (vistoria de segurança)
+
+Toda resposta da API sai com `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
+`Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer` e
+`Cross-Origin-Resource-Policy: same-origin`, inclusive em 404, 413, 429, erros e URL malformada (hook
+`cabecalhosDeSeguranca`, o primeiro `onRequest`, e `frameworkErrors` em `criarServidor`). Não há `Server` nem
+`X-Powered-By`. O HSTS (`Strict-Transport-Security: max-age=31536000; includeSubDomains`) fica no terminador TLS na
+frente da API, que escuta em HTTP. Respostas que o próprio Node escreve sem passar pelo Fastify (408 do tempo de
+requisição, 400/431 de HTTP malformado) saem sem esses cabeçalhos e sem corpo com dado.
+
+Limites (`LIMITES_DO_SERVIDOR` em `apps/api/src/compartilhado/http/servidor.ts`, contra slowloris e corpo enviado aos
+poucos): requisição inteira em até 30 s, cabeçalhos em até 15 s, socket ocioso fechado em 60 s, keep-alive de 72 s,
+até 4096 conexões por processo e corpo de até 64 KiB (o maior corpo legítimo, 2000 caracteres escapados, fica perto de
+24 KB). URL malformada responde `400 {"erro":"requisicao_invalida"}` e parâmetro longo demais, 414 com o mesmo código,
+sem ecoar o caminho nem o código interno do Fastify.
 
 ### Rate limit (D2, D29)
 
@@ -831,8 +882,9 @@ de 2026-10-23 na D29; sem ele, uma conta incharia a própria exportação). A me
 não gasta o teto diário. Acima do teto, 429 `muitas_requisicoes` com `retry-after` de até 86 400 s (o que falta para
 fechar as 24 h contadas da primeira mensagem da janela). O teto não vale para ler nem abrir conversa.
 
-A chave é o `contaId` (`conta:<grupo>:<contaId>`), contada depois da autenticação: outra conta atrás do mesmo IP não
-é afetada. Acima do limite, 429 `muitas_requisicoes` com o cabeçalho `retry-after` (segundos até a janela abrir). O
+A chave é o `contaId` (`conta:<grupo>:<contaId>`), contada depois da autenticação e antes da validação do schema
+(hook no `preValidation`): outra conta atrás do mesmo IP não é afetada, e o pedido recusado pelo schema também gasta o
+contador. O 413 e o JSON malformado param na leitura do corpo e não gastam. Acima do limite, 429 `muitas_requisicoes` com o cabeçalho `retry-after` (segundos até a janela abrir). O
 contador fica em memória, por processo, como na D2. Os números são constantes, não variáveis de ambiente: mudar um
 limite é decisão de produto. Além dos limites, a exportação tem uma fila por processo (uma coletando por vez; ver
 "Exportação" em "Dados pessoais (LGPD) e logs").
@@ -848,9 +900,10 @@ direto, qualquer cliente forjaria o IP e escaparia do limite.
 
 ## Dados pessoais (LGPD) e logs
 
-Dado pessoal fica em `contas.email`, em `perfis` (nome, cidade, descrição, habilidades), em `mensagens.texto`, em
-`candidaturas.mensagem`, em `avaliacoes.comentario` e nos textos livres de `trampos` e `servicos`. O telefone não é
-coletado. A senha só existe
+Dado pessoal fica em `contas.email`, em `identidades_externas.sub` (Google), em `perfis` (nome, cidade, descrição,
+habilidades), em `mensagens.texto`, em `candidaturas.mensagem`, em `avaliacoes.comentario` e nos textos livres de
+`trampos` e `servicos`; os logs de requisição guardam o IP. O telefone não é coletado. O inventário completo, com
+finalidade, base legal e retenção, está em `docs/seguranca/registro-de-operacoes.md`. A senha só existe
 como hash scrypt; o token, só como SHA-256.
 
 Regras (CA15):
@@ -937,8 +990,10 @@ sobrar (o app morreu com a folha aberta) é apagado na próxima abertura do app 
 Textos legais (D27, D28): a política de privacidade e os termos de uso são RASCUNHO em `docs/produto/legal/`, com
 marcadores para a identidade do controlador até a revisão jurídica. O app empacota uma cópia em
 `apps/mobile/src/textos/legal.ts` (um teste confere versões e títulos com os `.md`). O aceite é só pelo texto do
-cadastro, sem registro na API. Ficam fora do código: hospedar a política e a página de pedido de exclusão na web
-(exigência das lojas) e o prazo de guarda dos registros de acesso.
+cadastro, sem registro na API. O `build:producao` não gera o bundle enquanto houver marcador ou `rascunho: true`
+(ver "Textos legais no build de produção"). Ficam fora do código: hospedar a política e a página de pedido de exclusão
+na web (exigência das lojas) e o destino e o prazo de guarda dos registros de acesso e dos backups (pendente S-D4 da
+vistoria de segurança).
 
 ### Remover o comentário de uma avaliação a pedido do titular
 
@@ -1002,7 +1057,9 @@ os destaques. A restrição `avaliacoes_comentario_tamanho` aceita `null`.
 Em `docs/produto/`:
 
 - `visao.md`: visão do produto;
-- `decisoes.md`: decisões do dono (D1 a D51), que não se reabrem sem fato novo;
+- `decisoes.md`: decisões do dono, que não se reabrem sem fato novo;
+- `planos/vistoria-seguranca.md`: vistoria de segurança pré-release (2026-11-25): protocolos usados (OWASP ASVS 5.0,
+  API Top 10 2023, MASVS 2.x, LGPD/ANPD), o que foi aplicado e os pendentes;
 - `briefs/mvp-trampo-ja.md`: brief do MVP com os critérios de aceite (CA1 a CA16);
 - `planos/mvp-trampo-ja.md`: plano técnico da entrega 1 (backend), com etapas, contratos e ADR;
 - `specs/mvp-trampo-ja.md`: spec das telas do app (entrega 2);

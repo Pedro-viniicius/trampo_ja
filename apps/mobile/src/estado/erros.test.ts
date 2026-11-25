@@ -107,13 +107,32 @@ describe('chaveDoErro: 400 com campos', () => {
   );
 
   it.each([['obrigatorio'], ['tamanho'], ['invalido']] as const)(
-    'senha com %s vira senha_curta',
+    'senha com %s vira senha_curta na entrada',
     (motivo) => {
       expect(chaveDoErro(dadosInvalidos(['senha', motivo]), 'entrar')).toEqual({
         campos: { senha: 'senha_curta' },
       });
     },
   );
+
+  it.each([['obrigatorio'], ['tamanho']] as const)(
+    'senha com %s vira senha_curta no cadastro',
+    (motivo) => {
+      expect(
+        chaveDoErro(dadosInvalidos(['senha', motivo]), 'cadastro'),
+      ).toEqual({
+        campos: { senha: 'senha_curta' },
+      });
+    },
+  );
+
+  it('senha com invalido no cadastro vira senha_comum (CA7)', () => {
+    expect(
+      chaveDoErro(dadosInvalidos(['senha', 'invalido']), 'cadastro'),
+    ).toEqual({
+      campos: { senha: 'senha_comum' },
+    });
+  });
 
   it('devolve os dois campos do cadastro juntos', () => {
     expect(
@@ -129,12 +148,12 @@ describe('chaveDoErro: 400 com campos', () => {
   it.each([
     ['nome', 'obrigatorio', 'nome_obrigatorio'],
     ['nome', 'tamanho', 'nome_tamanho'],
-    ['nome', 'invalido', 'nome_tamanho'],
+    ['nome', 'invalido', 'texto_caractere_invalido'],
     ['cidade', 'obrigatorio', 'cidade_obrigatoria'],
     ['cidade', 'tamanho', 'cidade_tamanho'],
-    ['cidade', 'invalido', 'cidade_tamanho'],
+    ['cidade', 'invalido', 'texto_caractere_invalido'],
     ['descricao', 'tamanho', 'descricao_tamanho'],
-    ['descricao', 'invalido', 'descricao_tamanho'],
+    ['descricao', 'invalido', 'texto_caractere_invalido'],
     ['habilidades', 'obrigatorio', 'habilidade_obrigatoria'],
     ['habilidades', 'tamanho', 'habilidades_demais'],
     ['habilidades', 'invalido', 'habilidade_invalida'],
@@ -145,6 +164,25 @@ describe('chaveDoErro: 400 com campos', () => {
     const grupo = campo.startsWith('habilidades') ? 'habilidades' : campo;
     expect(chaveDoErro(dadosInvalidos([campo, motivo]), 'perfil')).toEqual({
       campos: { [grupo]: chave },
+    });
+  });
+
+  it('CA8 — invalido nos textos livres do perfil vira texto_caractere_invalido; tamanho continua com o texto de tamanho', () => {
+    expect(
+      chaveDoErro(
+        dadosInvalidos(
+          ['nome', 'invalido'],
+          ['cidade', 'tamanho'],
+          ['descricao', 'invalido'],
+        ),
+        'perfil',
+      ),
+    ).toEqual({
+      campos: {
+        nome: 'texto_caractere_invalido',
+        cidade: 'cidade_tamanho',
+        descricao: 'texto_caractere_invalido',
+      },
     });
   });
 
@@ -503,15 +541,15 @@ describe('chaveDoErro: 400 dos formulários da 2b', () => {
   it.each([
     ['trampo', 'titulo', 'obrigatorio', 'titulo_tamanho'],
     ['trampo', 'titulo', 'tamanho', 'titulo_tamanho'],
-    ['trampo', 'titulo', 'invalido', 'titulo_tamanho'],
+    ['trampo', 'titulo', 'invalido', 'texto_caractere_invalido'],
     ['trampo', 'descricao', 'obrigatorio', 'descricao_trampo_obrigatoria'],
     ['trampo', 'descricao', 'tamanho', 'descricao_anuncio_tamanho'],
-    ['trampo', 'descricao', 'invalido', 'descricao_anuncio_tamanho'],
+    ['trampo', 'descricao', 'invalido', 'texto_caractere_invalido'],
     ['trampo', 'categoria', 'obrigatorio', 'categoria_obrigatoria'],
     ['trampo', 'categoria', 'invalido', 'categoria_obrigatoria'],
     ['trampo', 'cidade', 'obrigatorio', 'cidade_anuncio_obrigatoria'],
     ['trampo', 'cidade', 'tamanho', 'cidade_tamanho'],
-    ['trampo', 'cidade', 'invalido', 'cidade_tamanho'],
+    ['trampo', 'cidade', 'invalido', 'texto_caractere_invalido'],
     ['trampo', 'valorCentavos', 'obrigatorio', 'valor_invalido'],
     ['trampo', 'valorCentavos', 'invalido', 'valor_invalido'],
     ['trampo', 'prazo', 'invalido', 'prazo_invalido'],
@@ -520,12 +558,14 @@ describe('chaveDoErro: 400 dos formulários da 2b', () => {
     ['servico', 'descricao', 'tamanho', 'descricao_anuncio_tamanho'],
     ['servico', 'categoria', 'invalido', 'categoria_obrigatoria'],
     ['servico', 'cidade', 'tamanho', 'cidade_tamanho'],
-    ['servico', 'cidade', 'invalido', 'cidade_tamanho'],
+    ['servico', 'titulo', 'invalido', 'texto_caractere_invalido'],
+    ['servico', 'descricao', 'invalido', 'texto_caractere_invalido'],
+    ['servico', 'cidade', 'invalido', 'texto_caractere_invalido'],
     ['servico', 'precoBaseCentavos', 'obrigatorio', 'valor_invalido'],
     ['servico', 'precoBaseCentavos', 'invalido', 'valor_invalido'],
     ['candidatura', 'mensagem', 'obrigatorio', 'mensagem_obrigatoria'],
     ['candidatura', 'mensagem', 'tamanho', 'mensagem_tamanho'],
-    ['candidatura', 'mensagem', 'invalido', 'mensagem_tamanho'],
+    ['candidatura', 'mensagem', 'invalido', 'texto_caractere_invalido'],
     [
       'candidatura',
       'valorPropostoCentavos',
