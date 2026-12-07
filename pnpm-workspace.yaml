@@ -16,6 +16,14 @@ minimumReleaseAge: 4320
 
 # Correções de advisories em dependências transitivas (S-D5, S-D8).
 overrides:
-  node-forge: ^1.4.3
+  node-forge: ^1.4.4
   'fast-uri@<3.1.9': ^3.1.9
   'fast-uri@>=4 <4.2.3': ^4.2.3
+  # Audit de 2026-12-07 (advisories publicados depois da vistoria), todos
+  # transitivos do Expo/React Native e na mesma major:
+  # cross-spawn GHSA-m6qr-m48x-3xhh e GHSA-w3gc-668g-rf8f (+ a crítica de
+  # batch files no Windows); ws GHSA-37g9-w4hg-h9qr; terser (sourcesContent).
+  'cross-spawn@>=7 <7.1.1': ^7.1.1
+  'ws@>=7 <7.5.14': ^7.5.14
+  'ws@>=8 <8.23.0': ^8.23.0
+  'terser@>=5 <5.51.3': ^5.51.3
