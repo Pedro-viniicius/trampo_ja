@@ -736,3 +736,98 @@ describe('D29 — limite por conta na composição', () => {
     ).rejects.toThrow('limite por conta inválido: max do grupo leitura');
   });
 });
+
+describe('vistoria de segurança, etapa 1 — limite por conta antes do schema (CA5)', () => {
+  it('o limite por conta fica no preValidation das rotas autenticadas, nunca no preHandler, e a autenticação continua no onRequest', async () => {
+    const { app } = await montar();
+
+    const arvore = app.printRoutes({ includeHooks: true, commonPrefix: false });
+
+    expect(arvore).toMatch(/\(preValidation\) \["limitarPorConta\(\)"/);
+    expect(arvore).not.toMatch(/\(preHandler\)[^\n]*limitarPorConta/);
+    expect(arvore).not.toMatch(/\(onRequest\)[^\n]*limitarPorConta/);
+  });
+});
+
+describe('vistoria de segurança, etapa 1 — cabeçalhos em toda resposta (CA2)', () => {
+  const CABECALHOS = {
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+    'referrer-policy': 'no-referrer',
+    'cross-origin-resource-policy': 'same-origin',
+  };
+
+  it('o hook dos cabeçalhos é o primeiro onRequest de toda rota registrada', async () => {
+    const { app } = await montar();
+
+    const linhas = app
+      .printRoutes({ includeHooks: true, commonPrefix: false })
+      .split('\n')
+      .filter((linha) => linha.includes('(onRequest)'));
+
+    expect(linhas.length).toBeGreaterThan(0);
+    for (const linha of linhas) {
+      expect(linha).toMatch(/\(onRequest\) \["cabecalhosDeSeguranca\(\)"/);
+    }
+  });
+
+  it.each([
+    ['401 sem sessão', 'GET', '/perfis/eu', undefined, 401],
+    ['400 do schema', 'POST', '/contas', CORPO_VAZIO, 400],
+    ['404 de rota inexistente', 'GET', `/nao-existe/${EMAIL}`, undefined, 404],
+    [
+      '400 de URL malformada',
+      'GET',
+      `/perfis/${EMAIL}%E0%A4%A`,
+      undefined,
+      400,
+    ],
+    [
+      '413 do corpo grande',
+      'POST',
+      '/contas',
+      { email: EMAIL, senha: 'x'.repeat(70_000) },
+      413,
+    ],
+  ] as const)(
+    'Dado %s, então a resposta traz os cinco cabeçalhos',
+    async (_caso, metodo, url, corpo, status) => {
+      await montar({ rateLimit: false });
+
+      const resposta = await pedir(metodo, url, corpo ? { corpo } : {});
+
+      expect(resposta.statusCode).toBe(status);
+      expect(resposta.headers).toMatchObject(CABECALHOS);
+    },
+  );
+
+  it('Dado o 429 do rate limit por IP, então a resposta traz os cinco cabeçalhos', async () => {
+    await montar({ rateLimit: { max: 1, janelaMs: 60_000 } });
+    await pedir('POST', '/contas', { corpo: CORPO_VAZIO });
+
+    const bloqueada = await pedir('POST', '/contas', { corpo: CORPO_VAZIO });
+
+    expect(bloqueada.statusCode).toBe(429);
+    expect(bloqueada.headers).toMatchObject(CABECALHOS);
+  });
+
+  it('Dado URL malformada, então 400 {"erro":"requisicao_invalida"} sem ecoar o caminho (CA3)', async () => {
+    await montar({ rateLimit: false });
+
+    const resposta = await pedir('GET', `/perfis/${EMAIL}%E0%A4%A`);
+
+    expect(resposta.body).toBe('{"erro":"requisicao_invalida"}');
+  });
+
+  it('Dado um corpo acima de 64 KiB, então 413 {"erro":"corpo_grande_demais"} (CA4)', async () => {
+    await montar({ rateLimit: false });
+
+    const resposta = await pedir('POST', '/contas', {
+      corpo: { email: EMAIL, senha: 'x'.repeat(65_536) },
+    });
+
+    expect(resposta.statusCode).toBe(413);
+    expect(resposta.body).toBe('{"erro":"corpo_grande_demais"}');
+  });
+});

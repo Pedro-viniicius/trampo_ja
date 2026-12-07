@@ -25,8 +25,9 @@
  *   contador por e-mail+IP em memória (`limite-de-entrada.ts`); o teto por
  *   conta é contado no banco pelo módulo `contas` (`limitePorEmail` →
  *   `tetoDeTentativas`);
- * - limite por conta (D29) → `preHandler` de toda rota autenticada, menos
- *   `DELETE /sessoes`, que passa sem contar (S8).
+ * - limite por conta (D29) → `preValidation` de toda rota autenticada (depois
+ *   da autenticação e antes do schema), menos `DELETE /sessoes`, que passa
+ *   sem contar (S8).
  *
  * Não abre nem fecha a conexão com o banco: quem cria a conexão (o entrypoint
  * `src/servidor.ts` ou o teste) é quem a fecha.
@@ -34,7 +35,6 @@
 import rateLimit from '@fastify/rate-limit';
 import type {
   FastifyInstance,
-  preHandlerHookHandler,
   preValidationHookHandler,
   RouteOptions,
 } from 'fastify';
@@ -478,7 +478,7 @@ export async function montarAplicacao(
   const rotas: RotaRegistrada[] = [];
   // Criados depois do registro do `@fastify/rate-limit`, antes das rotas.
   let limitarEntrada: preValidationHookHandler | undefined;
-  let limitarPorConta: preHandlerHookHandler | undefined;
+  let limitarPorConta: preValidationHookHandler | undefined;
 
   // Registrado antes de qualquer plugin, este `onRoute` roda antes do
   // `onRoute` do `@fastify/rate-limit`: as rotas públicas são definidas dentro
@@ -512,15 +512,17 @@ export async function montarAplicacao(
       limitarPorConta !== undefined &&
       !metodosDa(rota).some((metodo) => ehRotaPublica(metodo, rota.url))
     ) {
-      // `preHandler`: depois da autenticação (o `contaId` já existe) e do
-      // schema. Um hook só para todas as rotas; ele escolhe os contadores
-      // pelos grupos da rota (`gruposDaRota`; o envio de mensagem soma o teto
-      // diário), rota sem grupo previsto cai em `escrita` e `DELETE /sessoes`
-      // passa sem contar (S8). A rota HEAD automática passa por aqui por conta
-      // própria.
-      const preHandler = paraLista(rota.preHandler);
-      if (!preHandler.includes(limitarPorConta)) {
-        rota.preHandler = [limitarPorConta, ...preHandler];
+      // `preValidation`: depois da autenticação (`onRequest`, o `contaId`
+      // já existe) e antes do schema, então requisição recusada pelo schema
+      // também conta (S-B7). Um hook só para todas as rotas; ele escolhe os
+      // contadores pelos grupos da rota (`gruposDaRota`; o envio de mensagem
+      // soma o teto diário), rota sem grupo previsto cai em `escrita` e
+      // `DELETE /sessoes` passa sem contar (S8). A rota HEAD automática passa
+      // por aqui por conta própria. Fica à frente de outro `preValidation`
+      // da rota.
+      const preValidation = paraLista(rota.preValidation);
+      if (!preValidation.includes(limitarPorConta)) {
+        rota.preValidation = [limitarPorConta, ...preValidation];
       }
     }
   });

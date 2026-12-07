@@ -234,6 +234,25 @@ export function tratarErro(
   return resposta.code(status).send(corpo);
 }
 
+/**
+ * Erro do roteador do Fastify (opção `frameworkErrors`), como a URL malformada
+ * `FST_ERR_BAD_URL` (ex.: `/perfis/x%E0%A4%A`): responde no formato da API,
+ * sem o código `FST_ERR_*` nem o caminho (400 `requisicao_invalida`; o
+ * `FST_ERR_MAX_PARAM_LENGTH` sai como 414 `requisicao_invalida`).
+ *
+ * Não registra o erro, nem no 500 do `FST_ERR_ASYNC_CONSTRAINT` (a API não usa
+ * constraint assíncrona): a mensagem do `FST_ERR_BAD_URL` traz o caminho, que
+ * pode ter dado pessoal. O log de requisição do Fastify já marca a chegada,
+ * com o marcador de rota inexistente no lugar do caminho.
+ */
+export function tratarErroDoRoteador(
+  erro: unknown,
+  resposta: FastifyReply,
+): FastifyReply {
+  const { status, corpo } = respostaParaErro(erro);
+  return resposta.code(status).send(corpo);
+}
+
 /** Rota inexistente: 404 sem ecoar método nem caminho. */
 export function tratarRotaInexistente(
   _requisicao: FastifyRequest,

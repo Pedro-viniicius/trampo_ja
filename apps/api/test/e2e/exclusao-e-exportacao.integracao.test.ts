@@ -987,8 +987,15 @@ describe('CA47/CA48 — lápide e teto da exportação pela composição (L3)', 
           valorCentavos: 35_000,
         }),
       );
-      // Direto no banco: a API não aceitaria um texto desse tamanho.
-      await sql`update trampos set descricao = repeat('a', ${10 * 1024 * 1024})
+      // Direto no banco, mais de 10 MiB em trampos da Ana: cada um com a
+      // descrição no máximo do check da 0011 (2000 emojis de 4 bytes).
+      await sql`insert into trampos (id, autor_id, titulo, descricao, categoria,
+          cidade, cidade_normalizada, texto_busca, valor_centavos, status,
+          versao, criado_em)
+        select gen_random_uuid(), autor_id, 'Trampo grande ' || n,
+          repeat(${'\u{1F600}'}, 2000), categoria, cidade, cidade_normalizada,
+          'trampo grande', valor_centavos, status, 1, criado_em
+        from trampos, generate_series(1, 1400) as n
         where id = ${trampoId}::uuid`.execute(bancoDeTeste());
 
       const grande = await pedir('POST', '/contas/eu/exportacao', token, {
@@ -998,8 +1005,9 @@ describe('CA47/CA48 — lápide e teto da exportação pela composição (L3)', 
       expect(grande.texto).toBe('{"erro":"exportacao_grande"}');
       expect(grande.cabecalhos['cache-control']).toBe('no-store');
 
-      await sql`update trampos set descricao = 'Muro de 10 metros.'
-        where id = ${trampoId}::uuid`.execute(bancoDeTeste());
+      await sql`delete from trampos
+        where autor_id = (select autor_id from trampos where id = ${trampoId}::uuid)
+          and id <> ${trampoId}::uuid`.execute(bancoDeTeste());
       const normal = await pedir('POST', '/contas/eu/exportacao', token, {
         senha: SENHA_DA_ANA,
       });

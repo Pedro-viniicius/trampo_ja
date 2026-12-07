@@ -1,8 +1,11 @@
 import type { ConfigContext } from 'expo/config';
 import configDoApp, {
   type AmbienteDoBuild,
+  ARQUIVO_DOS_TEXTOS_LEGAIS,
   BUILD_DE_PRODUCAO,
+  conferirTextosLegais,
   conferirUrlDeProducao,
+  lerTextosLegaisDoDisco,
   PLUGIN_DO_GOOGLE,
   pluginDoGoogle,
 } from '../../app.config';
@@ -12,6 +15,9 @@ import { configDoGoogle, urlDaApi } from '../api/config';
 declare const __dirname: string;
 const { join } = require('node:path') as {
   join(...partes: string[]): string;
+};
+const { readFileSync } = require('node:fs') as {
+  readFileSync(caminho: string, codificacao: 'utf8'): string;
 };
 
 const RAIZ_DO_APP = join(__dirname, '../..');
@@ -34,6 +40,27 @@ const producao = (url?: string): AmbienteDoBuild => ({
   TRAMPOJA_BUILD: BUILD_DE_PRODUCAO,
   EXPO_PUBLIC_API_URL: url,
 });
+
+/** O `src/textos/legal.ts` de hoje, como o build de produção o lê. */
+const TEXTOS_LEGAIS_ATUAIS = readFileSync(
+  join(RAIZ_DO_APP, ARQUIVO_DOS_TEXTOS_LEGAIS),
+  'utf8',
+);
+
+/** Marcadores de dado do dono no formato dos textos legais. */
+const MARCADOR = /\[[A-ZÀ-Ý0-9][A-ZÀ-Ý0-9 /-]*\]/g;
+
+/**
+ * Os mesmos textos depois da revisão jurídica: `rascunho: false` e os
+ * marcadores preenchidos (valores fictícios).
+ */
+const TEXTOS_LEGAIS_FINAIS = TEXTOS_LEGAIS_ATUAIS.replace(
+  /rascunho: true/g,
+  'rascunho: false',
+).replace(MARCADOR, 'Preenchido pelo dono');
+
+/** Leitor dos textos legais que devolve a versão final. */
+const lerFinais = () => TEXTOS_LEGAIS_FINAIS;
 
 /** Mensagem do erro lançado por `executar`, ou `undefined` se não lançou. */
 function erroDe(executar: () => unknown): string | undefined {
@@ -99,9 +126,9 @@ describe('app.config.ts (CA53)', () => {
     ).toThrow('EXPO_PUBLIC_API_URL precisa usar https://');
 
     const ctx = contexto();
-    expect(configDoApp(ctx, producao('https://api.exemplo.com'))).toBe(
-      ctx.config,
-    );
+    expect(
+      configDoApp(ctx, producao('https://api.exemplo.com'), lerFinais),
+    ).toBe(ctx.config);
   });
 
   it('no build de produção, URL ausente ou vazia lança', () => {
@@ -199,7 +226,9 @@ describe('app.config.ts (CA53)', () => {
       expect(() => configDoApp(contexto())).toThrow('https://');
 
       process.env.EXPO_PUBLIC_API_URL = 'https://api.exemplo.com';
-      expect(configDoApp(contexto())).toEqual(appJson.expo);
+      expect(configDoApp(contexto(), undefined, lerFinais)).toEqual(
+        appJson.expo,
+      );
     });
 
     // O mesmo caminho do `expo export`: o getConfig do Expo acha o
@@ -225,8 +254,12 @@ describe('app.config.ts (CA53)', () => {
       expect(mensagem).toContain('EXPO_PUBLIC_API_URL precisa usar https://');
       expect(mensagem).not.toContain('10.0.0.2');
 
+      // Com a URL certa, o build de produção para nos textos legais, que
+      // seguem como rascunho até a revisão jurídica (CA14).
       process.env.EXPO_PUBLIC_API_URL = 'https://api.exemplo.com';
-      expect(ler().exp).toMatchObject(appJson.expo as Record<string, unknown>);
+      expect(erroDe(ler)).toContain(
+        `os textos legais (${ARQUIVO_DOS_TEXTOS_LEGAIS}) ainda são rascunho`,
+      );
     });
 
     it('o getConfig do Expo acrescenta o plugin do Google com o ID iOS do ambiente (D84)', () => {
@@ -307,10 +340,14 @@ describe('app.config.ts: login com Google (D83, D84, CA106)', () => {
   });
 
   it('o plugin do Google também entra no build de produção com URL https', () => {
-    const resultado = configDoApp(contexto(), {
-      ...producao('https://api.exemplo.com'),
-      EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: ID_IOS,
-    });
+    const resultado = configDoApp(
+      contexto(),
+      {
+        ...producao('https://api.exemplo.com'),
+        EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: ID_IOS,
+      },
+      lerFinais,
+    );
     expect(resultado.plugins).toContainEqual([
       PLUGIN_DO_GOOGLE,
       { iosUrlScheme: ESQUEMA_IOS },
@@ -363,5 +400,130 @@ describe('app.config.ts: login com Google (D83, D84, CA106)', () => {
       pacote.dependencies['@react-native-google-signin/google-signin'],
     ).toBe('17.0.0');
     expect(pacote.dependencies['expo-dev-client']).toBe('58.0.21');
+  });
+});
+
+describe('app.config.ts: textos legais no build de produção (CA14, S-D1)', () => {
+  const MENSAGEM_DE_RASCUNHO = `build:producao: os textos legais (${ARQUIVO_DOS_TEXTOS_LEGAIS}) ainda são rascunho`;
+  const MENSAGEM_DE_MARCADOR = `build:producao: os textos legais (${ARQUIVO_DOS_TEXTOS_LEGAIS}) ainda têm trechos a preencher entre colchetes`;
+
+  it('os textos de hoje (rascunho com marcadores) travam o build de produção', () => {
+    expect(TEXTOS_LEGAIS_ATUAIS).toContain('rascunho: true');
+    expect(
+      erroDe(() => conferirTextosLegais(TEXTOS_LEGAIS_ATUAIS))?.startsWith(
+        MENSAGEM_DE_RASCUNHO,
+      ),
+    ).toBe(true);
+    expect(
+      erroDe(() =>
+        configDoApp(contexto(), producao('https://api.exemplo.com')),
+      ),
+    ).toContain(MENSAGEM_DE_RASCUNHO);
+  });
+
+  it('os mesmos textos sem rascunho e sem marcadores passam', () => {
+    expect(TEXTOS_LEGAIS_FINAIS).not.toContain('rascunho: true');
+    expect(TEXTOS_LEGAIS_FINAIS).toContain('rascunho: false');
+    expect(erroDe(() => conferirTextosLegais(TEXTOS_LEGAIS_FINAIS))).toBe(
+      undefined,
+    );
+  });
+
+  it('sem rascunho, mas com um marcador sobrando, trava e cita o marcador', () => {
+    const marcadores = new Set(TEXTOS_LEGAIS_ATUAIS.match(MARCADOR));
+    expect(marcadores).toEqual(
+      new Set([
+        '[NOME DO CONTROLADOR]',
+        '[CPF/CNPJ]',
+        '[E-MAIL DE CONTATO]',
+        '[ENDEREÇO DE HOSPEDAGEM]',
+        '[PRAZO E FORMA DE GUARDA DOS REGISTROS DE ACESSO]',
+        '[PRAZO DE CÓPIAS DE SEGURANÇA]',
+        '[FORO]',
+      ]),
+    );
+    for (const marcador of marcadores) {
+      const conteudo = TEXTOS_LEGAIS_FINAIS.replace(
+        'Preenchido pelo dono',
+        marcador,
+      );
+      expect({
+        marcador,
+        mensagem: erroDe(() => conferirTextosLegais(conteudo)),
+      }).toEqual({
+        marcador,
+        mensagem: expect.stringContaining(
+          `${MENSAGEM_DE_MARCADOR}, como ${marcador}`,
+        ),
+      });
+    }
+  });
+
+  it.each([
+    ['rascunho: true', '  rascunho: true,\n'],
+    ['outro valor que não false', '  rascunho: !false,\n'],
+    ['uma variável', '  rascunho: ehRascunho,\n'],
+  ])(
+    'um documento com %s trava, mesmo com os outros em false',
+    (_caso, campo) => {
+      const conteudo = `${TEXTOS_LEGAIS_FINAIS}\nexport const outro = {\n${campo}};\n`;
+      expect(erroDe(() => conferirTextosLegais(conteudo))).toContain(
+        MENSAGEM_DE_RASCUNHO,
+      );
+    },
+  );
+
+  it('sem nenhum campo rascunho (arquivo mudou de formato), trava (falha fechada)', () => {
+    for (const conteudo of [
+      '',
+      'export type D = { readonly rascunho: boolean };',
+    ]) {
+      expect(erroDe(() => conferirTextosLegais(conteudo))).toContain(
+        MENSAGEM_DE_RASCUNHO,
+      );
+    }
+  });
+
+  it('colchetes de código (listas, índices) não contam como marcador', () => {
+    const conteudo =
+      "const d = { rascunho: false, secoes: [], a: lista[0], b: x['chave'], c: '[ok]' };";
+    expect(erroDe(() => conferirTextosLegais(conteudo))).toBeUndefined();
+  });
+
+  it('sem conseguir ler o arquivo, trava com mensagem clara', () => {
+    expect(
+      erroDe(() => lerTextosLegaisDoDisco(join(RAIZ_DO_APP, 'nao-existe'))),
+    ).toBe(
+      `build:producao: não consegui ler ${ARQUIVO_DOS_TEXTOS_LEGAIS} para conferir os textos legais`,
+    );
+    expect(lerTextosLegaisDoDisco(RAIZ_DO_APP)).toBe(TEXTOS_LEGAIS_ATUAIS);
+  });
+
+  it('fora do build de produção, os textos legais nem são lidos', () => {
+    const leitor = jest.fn(() => TEXTOS_LEGAIS_ATUAIS);
+    for (const env of [
+      {},
+      { TRAMPOJA_BUILD: 'dev', EXPO_PUBLIC_API_URL: 'http://10.0.0.2:3000' },
+    ] satisfies AmbienteDoBuild[]) {
+      const ctx = contexto();
+      expect(configDoApp(ctx, env, leitor)).toBe(ctx.config);
+    }
+    expect(leitor).not.toHaveBeenCalled();
+  });
+
+  it('a URL é conferida antes dos textos legais', () => {
+    const leitor = jest.fn(() => TEXTOS_LEGAIS_ATUAIS);
+    expect(
+      erroDe(() =>
+        configDoApp(contexto(), producao('http://10.0.0.2:3000'), leitor),
+      ),
+    ).toContain('EXPO_PUBLIC_API_URL precisa usar https://');
+    expect(leitor).not.toHaveBeenCalled();
+  });
+
+  it('o build de produção lê os textos da raiz do app (projectRoot)', () => {
+    const leitor = jest.fn(lerFinais);
+    configDoApp(contexto(), producao('https://api.exemplo.com'), leitor);
+    expect(leitor).toHaveBeenCalledWith(RAIZ_DO_APP);
   });
 });

@@ -1,7 +1,8 @@
 /**
  * QA da L1 — limite por conta (CA20, D29): cada grupo no limiar com os números
  * padrão, concorrência, sessões da mesma conta, o que não gasta o contador
- * (400 de corpo, 401), o que gasta (403 de senha), `retry-after` e a janela.
+ * (401), o que gasta (400 do schema, desde o CA5 da vistoria de segurança, e
+ * 403 de senha), `retry-after` e a janela.
  *
  * Contas e anúncios de preparo são criados numa aplicação sem limite
  * (`preparar`); a aplicação sob teste sobe depois, com os contadores zerados.
@@ -209,7 +210,7 @@ describe('CA20 — cada grupo no limiar dos números padrão (D29)', () => {
 });
 
 describe('CA20 — o que gasta e o que não gasta o contador', () => {
-  it('o 400 do schema (chave a mais no corpo) não gasta o limite, e o 429 não executa a ação', async () => {
+  it('o 400 do schema (chave a mais no corpo) gasta o limite (CA5 da vistoria: o limite roda antes do schema), e o 429 não executa a ação', async () => {
     const ana = await preparar((livre) => criarUsuarioComSenha(livre), {
       rateLimit: undefined,
       limitesPorConta: limites({
@@ -217,40 +218,39 @@ describe('CA20 — o que gasta e o que não gasta o contador', () => {
         publicacao: { max: 1, janelaMs: 60_000 },
       }),
     });
-    for (let i = 0; i < 8; i++) {
-      const perfil = await pedir(app(), 'PUT', '/perfis/eu', {
-        token: ana.token,
-        corpo: { ...PERFIL_NOVO, autorId: 'x' },
-      });
-      expect(perfil.status, `perfil inválido ${i}`).toBe(400);
-      const trampo = await pedir(app(), 'POST', '/trampos', {
-        token: ana.token,
-        corpo: { ...TRAMPO_VALIDO, status: 'em_andamento' },
-      });
-      expect(trampo.status, `trampo inválido ${i}`).toBe(400);
-    }
+    // Recusados pelo schema, mas depois do limite: gastam 1 de 2 em
+    // `escrita` e o único pedido de `publicacao`.
+    const perfilInvalido = await pedir(app(), 'PUT', '/perfis/eu', {
+      token: ana.token,
+      corpo: { ...PERFIL_NOVO, autorId: 'x' },
+    });
+    expect(perfilInvalido.status, 'perfil inválido').toBe(400);
+    const trampoInvalido = await pedir(app(), 'POST', '/trampos', {
+      token: ana.token,
+      corpo: { ...TRAMPO_VALIDO, status: 'em_andamento' },
+    });
+    expect(trampoInvalido.status, 'trampo inválido').toBe(400);
 
-    const validos = [
-      await pedir(app(), 'PUT', '/perfis/eu', {
-        token: ana.token,
-        corpo: PERFIL_NOVO,
-      }),
-      await pedir(app(), 'PUT', '/perfis/eu', {
-        token: ana.token,
-        corpo: PERFIL_NOVO,
-      }),
-      await pedir(app(), 'POST', '/trampos', {
-        token: ana.token,
-        corpo: TRAMPO_VALIDO,
-      }),
-    ];
-    expect(validos.map((r) => r.status)).toEqual([200, 200, 201]);
+    const perfilValido = await pedir(app(), 'PUT', '/perfis/eu', {
+      token: ana.token,
+      corpo: PERFIL_NOVO,
+    });
+    expect(perfilValido.status, 'escrita 2').toBe(200);
     esperar429(
       await pedir(app(), 'PUT', '/perfis/eu', {
         token: ana.token,
         corpo: PERFIL_NOVO,
       }),
       'escrita 3',
+      60,
+    );
+    // Com o limite esgotado, até o corpo inválido dá 429 (antes do schema).
+    esperar429(
+      await pedir(app(), 'PUT', '/perfis/eu', {
+        token: ana.token,
+        corpo: { ...PERFIL_NOVO, autorId: 'x' },
+      }),
+      'escrita inválida depois do limite',
       60,
     );
     esperar429(
@@ -264,7 +264,7 @@ describe('CA20 — o que gasta e o que não gasta o contador', () => {
     const meus = await pedir(app(), 'GET', '/trampos/meus', {
       token: ana.token,
     });
-    expect(meus.corpo as unknown[]).toHaveLength(1);
+    expect(meus.corpo as unknown[]).toHaveLength(0);
   });
 
   it('pedidos sem sessão ou com token falso dão 401 e não gastam o contador de ninguém', async () => {

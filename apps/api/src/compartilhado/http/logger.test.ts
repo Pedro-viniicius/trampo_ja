@@ -321,15 +321,18 @@ describe('CA15 — logs da API sem dado pessoal', () => {
     });
 
     expect(inexistente.statusCode).toBe(404);
-    expect(malformado.statusCode).toBeLessThan(500);
+    // CA3 (vistoria de segurança): o `frameworkErrors` responde no formato da
+    // API, sem ecoar o caminho nem o código `FST_ERR_BAD_URL`.
+    expect(malformado.statusCode).toBe(400);
+    expect(malformado.body).toBe('{"erro":"requisicao_invalida"}');
     esperarSemDadoPessoal(log.texto());
+    expect(log.texto()).not.toContain('FST_ERR_BAD_URL');
     const urls = log
       .registros()
       .filter((r) => r.msg === 'incoming request')
       .map((r) => (r.req as { url: string }).url);
-    // O caminho malformado é recusado pelo Fastify (400) antes do log de
-    // requisição; a rota inexistente sai com o marcador.
-    expect(urls).toEqual([URL_DE_ROTA_INEXISTENTE]);
+    // As duas chegam ao log de requisição com o marcador, sem o caminho.
+    expect(urls).toEqual([URL_DE_ROTA_INEXISTENTE, URL_DE_ROTA_INEXISTENTE]);
     expect(URL_DE_ROTA_INEXISTENTE).toBe('/(rota inexistente)');
   });
 
@@ -371,7 +374,7 @@ describe('CA15 — logs da API sem dado pessoal', () => {
   it('CA104 — Dado uma rota que loga o corpo do login Google e da reautenticação por descuido, então idToken, idTokenGoogle e sub saem como [redigido]', async () => {
     const { app, log } = montar();
     const ID_TOKEN = 'eyJhbGciOiJSUzI1NiJ9.idTokenDoGoogle.assinatura';
-    const ID_TOKEN_REAUT = 'eyJhbGciOiJSUzI1NiJ9.reautenticacao.assinatura';
+    const ID_TOKEN_REAUT = 'eyJhbGciOiJSUzI1NiJ9.reautenticacao.assinatura'; // gitleaks:allow (token fictício de teste)
     const SUB = '109876543210987654321';
     app.post('/descuido-google', async (requisicao) => {
       requisicao.log.info(

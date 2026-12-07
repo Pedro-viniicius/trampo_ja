@@ -309,6 +309,87 @@ describe('Perfil.criar — caractere nulo (o Postgres não o guarda em text)', (
   });
 });
 
+// Família com ZWJ: homem + ZWJ + mulher + ZWJ + menina.
+const FAMILIA = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+
+describe('Perfil.criar — CA8, controles, bidi e invisíveis', () => {
+  it('recusa nome só de espaço de largura zero com invalido', () => {
+    expect(camposDoErro({ ...VALIDA, nome: '\u200b\u200b\u200b' })).toEqual([
+      { campo: 'nome', motivo: 'invalido' },
+    ]);
+  });
+
+  it.each([
+    ['nome com quebra de linha', { nome: 'Maria\nSouza' }, 'nome'],
+    ['nome com bidi override', { nome: 'Maria \u202eazuoS' }, 'nome'],
+    ['nome com ZWJ entre letras', { nome: 'Ma\u200Dria' }, 'nome'],
+    ['nome só de ZWJ', { nome: '\u200D\u200D' }, 'nome'],
+    ['cidade com tab', { cidade: 'Lavras\tMG' }, 'cidade'],
+    ['cidade com hífen suave', { cidade: 'Lav\u00adras' }, 'cidade'],
+    [
+      'descrição com isolate',
+      { descricao: 'Pintora \u2066x\u2069' },
+      'descricao',
+    ],
+    ['descrição com BOM', { descricao: '\ufeffPintora' }, 'descricao'],
+    [
+      'habilidade com word joiner',
+      { habilidades: ['Pintura', 'Ges\u2060so'] },
+      'habilidades.1',
+    ],
+    [
+      'habilidade com quebra de linha',
+      { habilidades: ['Pintura\nGesso'] },
+      'habilidades.0',
+    ],
+  ] as const)('recusa %s com invalido', (_rotulo, alteracao, campo) => {
+    expect(camposDoErro({ ...VALIDA, ...alteracao })).toEqual([
+      { campo, motivo: 'invalido' },
+    ]);
+  });
+
+  it('nome e habilidade aceitam emoji com ZWJ (👩‍🍳, 👷‍♀️, família)', () => {
+    const perfil = Perfil.criar(
+      {
+        ...VALIDA,
+        nome: `Maria \u{1F469}\u200D\u{1F373} ${FAMILIA}`,
+        habilidades: ['Obras \u{1F477}\u200D\u2640\uFE0F'],
+      },
+      CONTEXTO,
+    );
+    expect(perfil.nome).toBe(`Maria \u{1F469}\u200D\u{1F373} ${FAMILIA}`);
+    expect(perfil.habilidades).toEqual(['Obras \u{1F477}\u200D\u2640\uFE0F']);
+  });
+
+  it('a descrição aceita quebras de linha e emoji com ZWJ', () => {
+    const descricao = `Pintora.\nAtendo a família toda ${FAMILIA}`;
+    expect(Perfil.criar({ ...VALIDA, descricao }, CONTEXTO).descricao).toBe(
+      descricao,
+    );
+  });
+
+  it('grava em NFC e mede depois de normalizar', () => {
+    // "José" com o "é" em NFD: 5 pontos de código crus, 4 em NFC.
+    const perfil = Perfil.criar(
+      {
+        ...VALIDA,
+        nome: ' Jose\u0301 ',
+        cidade: 'Sa\u0303o Paulo',
+        habilidades: ['Pintura de pare\u0301de'],
+      },
+      CONTEXTO,
+    );
+    expect(perfil.nome).toBe('Jos\u00e9');
+    expect(perfil.cidade).toBe('S\u00e3o Paulo');
+    expect(perfil.habilidades).toEqual(['Pintura de par\u00e9de']);
+    // 80 "é" em NFD são 160 pontos de código crus, mas 80 em NFC: cabe.
+    const nome = 'e\u0301'.repeat(LIMITES_DO_PERFIL.nome.max);
+    expect(Perfil.criar({ ...VALIDA, nome }, CONTEXTO).nome).toBe(
+      '\u00e9'.repeat(LIMITES_DO_PERFIL.nome.max),
+    );
+  });
+});
+
 describe('Perfil — CA15, sem dado pessoal em erro nem em log', () => {
   it('o erro de validação não carrega nome, cidade, descrição nem habilidade', () => {
     const erro = erroDe({

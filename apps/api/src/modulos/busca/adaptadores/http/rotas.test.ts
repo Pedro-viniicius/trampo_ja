@@ -196,6 +196,41 @@ describe('GET /busca', () => {
     expect(resposta.statusCode).toBe(400);
     expect(resposta.body).not.toContain('dois');
   });
+
+  it.each([
+    'pagina=2',
+    'autorId=a1',
+    'texto=pintor&ordem=valor',
+    'constructor=x',
+  ])(
+    'CA6 (vistoria) — Dado a chave desconhecida em ?%s, quando busca, então 400 dados_invalidos sem consultar nem ecoar a chave',
+    async (consulta) => {
+      const resposta = await app.inject({
+        method: 'GET',
+        url: `/busca?${consulta}`,
+        headers: autenticado,
+      });
+
+      expect(resposta.statusCode).toBe(400);
+      expect(resposta.json()).toEqual({
+        erro: 'dados_invalidos',
+        campos: [{ campo: 'querystring', motivo: 'invalido' }],
+      });
+      const chave = consulta.split('&').at(-1)?.split('=')[0] ?? '';
+      expect(resposta.body).not.toContain(chave);
+      expect(fachadas.chamadasDeTrampos).toHaveLength(0);
+    },
+  );
+
+  it('CA6 (vistoria) — Dado as chaves aceitas (antesDe no teste de paginação), quando busca, então 200', async () => {
+    const resposta = await app.inject({
+      method: 'GET',
+      url: '/busca?texto=x&categoria=ti&cidade=Natal&tipo=todos&limite=5',
+      headers: autenticado,
+    });
+
+    expect(resposta.statusCode).toBe(200);
+  });
 });
 
 describe('GET /categorias', () => {

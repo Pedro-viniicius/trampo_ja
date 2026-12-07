@@ -7,8 +7,10 @@ import {
   ErroDeValidacao,
 } from '../../../compartilhado/dominio/erros.js';
 import {
-  contemCaractereNulo,
   normalizarTexto,
+  prepararTexto,
+  type TipoDeTexto,
+  textoInvalido,
 } from '../../../compartilhado/dominio/texto.js';
 
 /** Limites de domínio do serviço (plano, "Limites de domínio"). */
@@ -72,15 +74,22 @@ type LeituraDeTexto =
   | { readonly tipo: 'invalido' }
   | { readonly tipo: 'texto'; readonly texto: string };
 
-// Caractere nulo é `invalido`: o Postgres não o guarda em `text`.
-function lerTexto(valor: unknown): LeituraDeTexto {
+/**
+ * Campo de uma linha (título, cidade) ou texto longo (descrição). Caractere
+ * proibido para o tipo (`textoInvalido`: controle, bidi, invisível) é
+ * `invalido`. O texto aceito sai em NFC e aparado.
+ */
+function lerTexto(valor: unknown, tipo: TipoDeTexto): LeituraDeTexto {
   if (valor === undefined || valor === null) {
     return { tipo: 'ausente' };
   }
-  if (typeof valor !== 'string' || contemCaractereNulo(valor)) {
+  if (typeof valor !== 'string') {
     return { tipo: 'invalido' };
   }
-  const texto = valor.trim();
+  if (textoInvalido(valor, tipo)) {
+    return { tipo: 'invalido' };
+  }
+  const texto = prepararTexto(valor);
   return texto === '' ? { tipo: 'ausente' } : { tipo: 'texto', texto };
 }
 
@@ -92,10 +101,11 @@ function tamanhoDe(texto: string): number {
 function validarTextoObrigatorio(
   campo: string,
   valor: unknown,
+  tipo: TipoDeTexto,
   limites: { readonly min: number; readonly max: number },
   erros: CampoInvalido[],
 ): string | undefined {
-  const leitura = lerTexto(valor);
+  const leitura = lerTexto(valor, tipo);
   if (leitura.tipo === 'ausente') {
     erros.push({ campo, motivo: 'obrigatorio' });
     return undefined;
@@ -138,12 +148,14 @@ function lerCamposDoServico(
   const titulo = validarTextoObrigatorio(
     'titulo',
     dados.titulo,
+    'curto',
     LIMITES_DO_SERVICO.titulo,
     erros,
   );
   const descricao = validarTextoObrigatorio(
     'descricao',
     dados.descricao,
+    'longo',
     LIMITES_DO_SERVICO.descricao,
     erros,
   );
@@ -175,7 +187,7 @@ function lerCamposDoServico(
   // D7: cidade é opcional; ausente ou em branco significa "sem cidade".
   let cidade: string | undefined;
   let cidadeNormalizada: string | undefined;
-  const leituraCidade = lerTexto(dados.cidade);
+  const leituraCidade = lerTexto(dados.cidade, 'curto');
   if (leituraCidade.tipo === 'invalido') {
     erros.push({ campo: 'cidade', motivo: 'invalido' });
   } else if (leituraCidade.tipo === 'texto') {

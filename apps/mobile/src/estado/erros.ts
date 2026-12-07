@@ -54,16 +54,36 @@ const CAMPOS_DO_FORMULARIO: Record<Formulario, readonly string[]> = {
   nenhum: [],
 };
 
+/**
+ * Textos livres em que a API responde `invalido` por caractere não permitido
+ * (controle, direção do texto, invisível; vistoria de segurança, CA8). As
+ * habilidades ficam de fora: lá `invalido` também é a repetida, e o texto
+ * `habilidade_invalida` cobre os dois casos.
+ */
+const TEXTOS_LIVRES: ReadonlySet<string> = new Set([
+  'nome',
+  'cidade',
+  'descricao',
+  'titulo',
+  'mensagem',
+]);
+
 function chaveDoCampo(
   campo: string,
   motivo: MotivoDeCampo,
   formulario: Formulario,
 ): ChaveDeErro | undefined {
+  if (motivo === 'invalido' && TEXTOS_LIVRES.has(campo)) {
+    return 'texto_caractere_invalido';
+  }
   switch (campo) {
     case 'email':
       return 'email_invalido';
     case 'senha':
-      return 'senha_curta';
+      // No cadastro, `invalido` é a senha comum (lista da API, CA7).
+      return formulario === 'cadastro' && motivo === 'invalido'
+        ? 'senha_comum'
+        : 'senha_curta';
     case 'nome':
       return motivo === 'obrigatorio' ? 'nome_obrigatorio' : 'nome_tamanho';
     case 'cidade':

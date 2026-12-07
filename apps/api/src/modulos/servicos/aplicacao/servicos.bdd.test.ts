@@ -301,6 +301,8 @@ describe('CA7 — busca de serviços', () => {
     ['texto', { texto: 'pin\u0000tura' }, 'invalido'],
     ['cidade', { cidade: 'a'.repeat(81) }, 'tamanho'],
     ['cidade', { cidade: 'Lav\u0000ras' }, 'invalido'],
+    ['texto', { texto: 'pin\u202etura' }, 'invalido'],
+    ['cidade', { cidade: 'Lav\u2066ras' }, 'invalido'],
     ['categoria', { categoria: 'jardinagem' }, 'invalido'],
     ['limite', { limite: 0 }, 'invalido'],
     ['limite', { limite: 51 }, 'invalido'],

@@ -197,8 +197,8 @@ describe('CA21 — conteúdo previsto (D25 a D28)', () => {
     expect(texto).toContain('Encerramento da conta');
   });
 
-  it('cada documento tem a sua versão: a política (login com Google) não é anterior aos termos', () => {
-    expect(politicaDePrivacidade.versao).toBe('2026-11-19');
+  it('cada documento tem a sua versão: a política (dados no aparelho) não é anterior aos termos', () => {
+    expect(politicaDePrivacidade.versao).toBe('2026-11-25');
     expect(politicaDePrivacidade.versao >= termosDeUso.versao).toBe(true);
   });
 });
@@ -311,5 +311,48 @@ describe('S1 (V2b) — avaliações e favoritos na política (CA93)', () => {
       'as avaliações que você fez e as que você recebeu, e os favoritos dos dois lados',
     );
     expect(texto).toContain('a média de notas dessa pessoa pode mudar');
+  });
+});
+
+describe('CA13 (S-C5) — o que fica guardado no aparelho', () => {
+  const paragrafo = (): string => {
+    const achado = politicaDePrivacidade.secoes
+      .find((s) => s.titulo === 'Dados que coletamos')
+      ?.paragrafos.find((p) => p.startsWith('No aparelho,'));
+    if (achado === undefined) throw new Error('sem "No aparelho,"');
+    return achado;
+  };
+
+  it('lista o token, o código do e-mail, a forma de entrada e o modo, no armazenamento seguro', () => {
+    const texto = paragrafo();
+    expect(texto).toContain('armazenamento seguro do sistema');
+    expect(texto).toContain('o seu token de acesso');
+    expect(texto).toContain('um código calculado a partir do seu e-mail');
+    expect(texto).toContain(
+      'reconhecer a mesma conta quando você entra de novo',
+    );
+    expect(texto).toContain('a forma de entrada (senha ou Google)');
+    expect(texto).toContain('o modo de uso');
+  });
+
+  // `armazenamento-token.ts` (`apagar`) apaga token, impressão e método; o
+  // modo (`modo.tsx`) é preferência do aparelho e não sai ao sair da conta.
+  it('diz o que é apagado ao sair ou excluir a conta, e que o modo continua', () => {
+    const texto = paragrafo();
+    expect(texto).toContain(
+      'O token, o código e a forma de entrada são apagados quando você sai da conta, quando exclui a conta',
+    );
+    expect(texto).toContain('continua guardado depois que você sai');
+    expect(texto).toContain('O aplicativo não usa telemetria');
+  });
+
+  it('o aviso de RASCUNHO do .md cita a atualização desta versão', () => {
+    const md = lerMarkdown('politica-de-privacidade.md');
+    expect(md.aviso).toContain(
+      `Versão ${politicaDePrivacidade.versao}, redigida em`,
+    );
+    expect(md.aviso).toContain(
+      'em 25 de novembro de 2026 (dados guardados no aparelho)',
+    );
   });
 });

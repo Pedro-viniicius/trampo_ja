@@ -3,8 +3,11 @@ import {
   ErroDeValidacao,
 } from '../../../compartilhado/dominio/erros.js';
 import {
-  contemCaractereNulo,
   normalizarTexto,
+  prepararTexto,
+  type TipoDeTexto,
+  textoCurtoInvalido,
+  textoInvalido,
 } from '../../../compartilhado/dominio/texto.js';
 
 /**
@@ -175,15 +178,22 @@ type LeituraDeTexto =
   | { readonly tipo: 'invalido' }
   | { readonly tipo: 'texto'; readonly texto: string };
 
-// Caractere nulo é `invalido`: o Postgres não o guarda em `text`.
-function lerTexto(valor: unknown): LeituraDeTexto {
+/**
+ * Campo de uma linha (nome, cidade) ou texto longo (descrição). Caractere
+ * proibido para o tipo (`textoInvalido`: controle, bidi, invisível) é
+ * `invalido`. O texto aceito sai em NFC e aparado.
+ */
+function lerTexto(valor: unknown, tipo: TipoDeTexto): LeituraDeTexto {
   if (valor === undefined || valor === null) {
     return { tipo: 'ausente' };
   }
-  if (typeof valor !== 'string' || contemCaractereNulo(valor)) {
+  if (typeof valor !== 'string') {
     return { tipo: 'invalido' };
   }
-  const texto = valor.trim();
+  if (textoInvalido(valor, tipo)) {
+    return { tipo: 'invalido' };
+  }
+  const texto = prepararTexto(valor);
   return texto === '' ? { tipo: 'ausente' } : { tipo: 'texto', texto };
 }
 
@@ -207,7 +217,7 @@ function validarTextoObrigatorio(
   limites: { readonly min: number; readonly max: number },
   erros: CampoInvalido[],
 ): string | undefined {
-  const leitura = lerTexto(valor);
+  const leitura = lerTexto(valor, 'curto');
   if (leitura.tipo === 'ausente') {
     erros.push({ campo, motivo: 'obrigatorio' });
     return undefined;
@@ -228,7 +238,7 @@ function validarDescricao(
   valor: unknown,
   erros: CampoInvalido[],
 ): string | undefined {
-  const leitura = lerTexto(valor);
+  const leitura = lerTexto(valor, 'longo');
   if (leitura.tipo === 'ausente') {
     return undefined;
   }
@@ -275,12 +285,12 @@ function validarHabilidades(
   let algumInvalido = false;
   for (const [indice, item] of (valor as unknown[]).entries()) {
     const campo = `habilidades.${indice}`;
-    if (typeof item !== 'string' || contemCaractereNulo(item)) {
+    if (typeof item !== 'string' || textoCurtoInvalido(item)) {
       erros.push({ campo, motivo: 'invalido' });
       algumInvalido = true;
       continue;
     }
-    const texto = item.trim();
+    const texto = prepararTexto(item);
     if (!dentroDe(texto, LIMITES_DO_PERFIL.habilidade)) {
       erros.push({ campo, motivo: 'tamanho' });
       algumInvalido = true;

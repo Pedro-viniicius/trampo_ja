@@ -811,6 +811,9 @@ export const textos = {
     email_invalido: 'Informe um e-mail válido, como nome@exemplo.com.',
     // Limites iguais aos da API (8 a 128).
     senha_curta: 'A senha precisa ter de 8 a 128 caracteres.',
+    // A API recusa senhas comuns no cadastro (lista embutida, CA7).
+    senha_comum:
+      'Essa senha é muito comum. Escolha outra mais difícil de adivinhar.',
     credenciais_invalidas:
       'E-mail ou senha incorretos. Confira e tente de novo.',
     email_em_uso:
@@ -843,6 +846,10 @@ export const textos = {
     habilidade_invalida:
       'Esta habilidade é inválida ou já foi adicionada. Tente outro nome.',
     titulo_tamanho: 'O título precisa ter de 5 a 80 caracteres.',
+    // A API recusa caractere de controle, de direção do texto ou invisível
+    // (comum em texto colado) com `invalido` nos textos livres.
+    texto_caractere_invalido:
+      'Tem um caractere que não podemos aceitar aqui, como um símbolo invisível. Apague-o e tente de novo.',
     descricao_trampo_obrigatoria: 'Descreva o que você precisa.',
     descricao_servico_obrigatoria: 'Descreva o que você oferece.',
     descricao_anuncio_tamanho:

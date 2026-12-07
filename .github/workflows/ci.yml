@@ -1,0 +1,147 @@
+# CI do monorepo (S-D7; OWASP Top 10 2025 A03, SLSA nível 1).
+# Ver docs/produto/planos/vistoria-seguranca.md, etapa 3.
+#
+# Regras deste arquivo:
+# - O token do workflow só lê o repositório (permissions no topo). Um job que
+#   precise de mais pede no próprio job, e só o necessário.
+# - Toda action é fixada pelo SHA do commit, com a versão em comentário. Para
+#   atualizar: o Dependabot (github-actions) abre o PR; para conferir à mão,
+#   git ls-remote https://github.com/<dono>/<repo> refs/tags/<tag> (tag
+#   anotada: use a linha com ^{}).
+# - Nenhum segredo de produção entra aqui. A senha do Postgres abaixo é a de
+#   desenvolvimento local (a mesma de apps/api/.env.example e do
+#   docker-compose.yml) e só vale dentro do container do job.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verificacao:
+    name: Typecheck, lint, testes e audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Sem `version`: usa o `packageManager` do package.json da raiz.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Instalar dependências (lockfile congelado)
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Testes (API sem banco e app)
+        run: pnpm test
+
+      - name: Audit das dependências de produção
+        run: pnpm audit --prod --audit-level high
+
+  integracao:
+    name: Testes de integração da API
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      banco:
+        # Mesma imagem (e digest) do docker-compose.yml.
+        image: postgres:16@sha256:ca0bd484cb98bf4b24eb1010e73fb3fcbd6714d240fbc1a10eea5b7dbecb641d
+        env:
+          POSTGRES_USER: trampoja
+          POSTGRES_PASSWORD: trampoja_local
+          POSTGRES_DB: trampoja
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U trampoja -d trampoja"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      # O setup de integração (apps/api/test/setup-integracao.ts) conecta em
+      # DATABASE_URL_TESTE e aplica as migrações; o nome precisa terminar em
+      # _teste (lerUrlDoBancoDeTeste em apps/api/src/config.ts).
+      DATABASE_URL: postgres://trampoja:trampoja_local@localhost:5432/trampoja
+      DATABASE_URL_TESTE: postgres://trampoja:trampoja_local@localhost:5432/trampoja_teste
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # O Dependabot (docker-compose) só atualiza o digest no docker-compose.yml.
+      - name: Mesmo digest do Postgres no compose e no CI
+        run: |
+          compose=$(grep -oE 'postgres:16@sha256:[0-9a-f]{64}' docker-compose.yml)
+          ci=$(grep -oE 'postgres:16@sha256:[0-9a-f]{64}' .github/workflows/ci.yml | sort -u)
+          if [ -z "$compose" ] || [ "$compose" != "$ci" ]; then
+            echo "O digest do postgres:16 difere entre docker-compose.yml e .github/workflows/ci.yml." >&2
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Instalar dependências (lockfile congelado)
+        run: pnpm install --frozen-lockfile
+
+      # O container de serviço não monta o init.sql do docker-compose.yml:
+      # cria o banco de teste com o mesmo arquivo.
+      - name: Criar o banco de teste
+        env:
+          PGPASSWORD: trampoja_local
+        run: psql -h localhost -U trampoja -d trampoja -v ON_ERROR_STOP=1 -f apps/api/infra/postgres/init.sql
+
+      - name: Testes de integração
+        run: pnpm test:integracao
+
+  segredos:
+    name: Busca de segredos (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # A action lista os commits do PR pela API.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Histórico inteiro: o gitleaks varre todos os commits.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Só exigido se o repositório passar para uma organização.
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+          # Sem comentário no PR (o token não escreve) e sem artefato com o
+          # relatório (que repetiria o achado para quem baixa).
+          GITLEAKS_ENABLE_COMMENTS: false
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false

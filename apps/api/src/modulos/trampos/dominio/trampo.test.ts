@@ -169,6 +169,71 @@ describe('Trampo.criar', () => {
   });
 });
 
+// Família com ZWJ: homem + ZWJ + mulher + ZWJ + menina.
+const FAMILIA = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+
+describe('Trampo.criar — CA8, controles, bidi e invisíveis', () => {
+  it('recusa U+202E no título, quebra de linha na cidade e BOM na descrição', () => {
+    expect(
+      erroDeValidacao({
+        ...entradaValida,
+        titulo: 'Pintar \u202ealas a',
+        descricao: '\ufeffPintura',
+        cidade: 'São\nPaulo',
+      }).campos,
+    ).toEqual([
+      { campo: 'titulo', motivo: 'invalido' },
+      { campo: 'descricao', motivo: 'invalido' },
+      { campo: 'cidade', motivo: 'invalido' },
+    ]);
+  });
+
+  it('título aceita emoji com ZWJ (👨‍🔧, 🏳️‍🌈, 👩🏽‍💻) e recusa ZWJ no fim', () => {
+    const titulo =
+      'Conserto \u{1F468}\u200D\u{1F527} \u{1F3F3}\uFE0F\u200D\u{1F308} \u{1F469}\u{1F3FD}\u200D\u{1F4BB}';
+    expect(
+      Trampo.criar(AUTOR, { ...entradaValida, titulo }, relogio).dados().titulo,
+    ).toBe(titulo);
+    expect(
+      erroDeValidacao({ ...entradaValida, titulo: `Conserto \u{1F468}\u200D` })
+        .campos,
+    ).toEqual([{ campo: 'titulo', motivo: 'invalido' }]);
+  });
+
+  it('recusa título só de invisíveis com invalido', () => {
+    expect(
+      erroDeValidacao({
+        ...entradaValida,
+        titulo: '\u200b\u200c\u200d\u2060\u2063',
+      }).campos,
+    ).toEqual([{ campo: 'titulo', motivo: 'invalido' }]);
+  });
+
+  it('a descrição aceita quebras de linha e emoji com ZWJ', () => {
+    const descricao = `Sala de 20 m².\nTraga a família ${FAMILIA}`;
+    expect(
+      Trampo.criar(AUTOR, { ...entradaValida, descricao }, relogio).dados()
+        .descricao,
+    ).toBe(descricao);
+  });
+
+  it('grava título, descrição e cidade em NFC', () => {
+    const dados = Trampo.criar(
+      AUTOR,
+      {
+        ...entradaValida,
+        titulo: 'Pintar o cafe\u0301',
+        descricao: 'Parede do cafe\u0301',
+        cidade: 'Sa\u0303o Paulo',
+      },
+      relogio,
+    ).dados();
+    expect(dados.titulo).toBe('Pintar o caf\u00e9');
+    expect(dados.descricao).toBe('Parede do caf\u00e9');
+    expect(dados.cidade).toBe('S\u00e3o Paulo');
+  });
+});
+
 describe('Trampo.candidatar', () => {
   it('adiciona candidatura pendente e sobe a versão', () => {
     const trampo = Trampo.criar(AUTOR, entradaValida, relogio);

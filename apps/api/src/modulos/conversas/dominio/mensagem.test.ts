@@ -69,6 +69,35 @@ describe('criarMensagem', () => {
     ]);
   });
 
+  it.each([
+    ['com bidi override', 'oi \u202etchau'],
+    ['com isolate', 'oi \u2067tchau\u2069'],
+    ['com espaço de largura zero', 'oi\u200btchau'],
+    ['com BOM', '\ufeffoi'],
+    ['com controle C0', 'oi\u0007tchau'],
+    ['com controle C1', 'oi\u0085tchau'],
+    ['com hífen suave', 'tchau\u00ad'],
+  ])('CA8 — texto %s → invalido', (_caso, texto) => {
+    expect(campoDoErro(texto)).toEqual([
+      { campo: 'texto', motivo: 'invalido' },
+    ]);
+  });
+
+  it('CA8 — aceita quebra de linha, tab e emoji com ZWJ', () => {
+    const familia = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    const texto = `Oi!\r\n\tA família ${familia} manda um abraço.`;
+    expect(criarMensagem(texto, CONTEXTO).texto).toBe(texto);
+  });
+
+  it('CA8 — grava em NFC e mede depois de normalizar', () => {
+    expect(criarMensagem('cafe\u0301', CONTEXTO).texto).toBe('caf\u00e9');
+    const { max } = LIMITES_DA_MENSAGEM.texto;
+    // 2000 "é" em NFD são 4000 pontos de código crus, 2000 em NFC: cabe.
+    expect(criarMensagem('e\u0301'.repeat(max), CONTEXTO).texto).toBe(
+      '\u00e9'.repeat(max),
+    );
+  });
+
   it('aceita exatamente 1 e 2000 caracteres e recusa 2001 com tamanho', () => {
     const { max } = LIMITES_DA_MENSAGEM.texto;
     expect(max).toBe(2000);

@@ -8,10 +8,14 @@
  * `{"erro":"muitas_requisicoes"}` (pelo tratador compartilhado) com
  * `retry-after` em segundos.
  *
- * O hook roda no `preHandler`, depois da autenticação (`onRequest`), quando o
- * `contaId` já existe. Com `contaId` vazio (rota pública), não faz nada: lá
- * valem os limites por IP e por e-mail da composição. `DELETE /sessoes` (sair)
- * fica fora de todo grupo (S8): o logout nunca recebe 429.
+ * O hook roda no `preValidation`, depois da autenticação (`onRequest`), quando
+ * o `contaId` já existe, e antes do schema: requisição que o schema recusa
+ * (400) também gasta o contador, então corpo inválido em laço não escapa do
+ * limite (S-B2). A ordem fica: autenticação → limite → schema → handler. O
+ * corpo grande demais (413) e o JSON malformado (400) param antes, na leitura
+ * do corpo, e não contam. Com `contaId` vazio (rota pública), não faz nada:
+ * lá valem os limites por IP e por e-mail da composição. `DELETE /sessoes`
+ * (sair) fica fora de todo grupo (S8): o logout nunca recebe 429.
  *
  * Uma rota pode somar tetos ao próprio grupo (`gruposDaRota`): enviar
  * mensagem conta em `mensagens` (por minuto) e em `mensagens_dia` (por dia).
@@ -19,7 +23,7 @@
 import type {
   FastifyInstance,
   FastifyRequest,
-  preHandlerHookHandler,
+  preValidationHookHandler,
 } from 'fastify';
 
 export type GrupoDeLimite =
@@ -181,7 +185,7 @@ function validarLimite(
 }
 
 /**
- * Cria o hook `preHandler` do limite por conta, com um contador por grupo.
+ * Cria o hook `preValidation` do limite por conta, com um contador por grupo.
  * Confere os grupos de `gruposDaRota` em ordem e para no primeiro estourado:
  * a mensagem recusada pelo limite por minuto não gasta o teto diário.
  * Chame depois de `await app.register(rateLimit, …)` (o hook usa o
@@ -193,12 +197,12 @@ function validarLimite(
  * @example
  * await app.register(rateLimit, { global: false });
  * const limitar = criarLimitePorConta(app, LIMITES_PADRAO_POR_CONTA);
- * // no onRoute: rota.preHandler = [...paraLista(rota.preHandler), limitar];
+ * // no onRoute: rota.preValidation = [limitar, ...paraLista(rota.preValidation)];
  */
 export function criarLimitePorConta(
   app: FastifyInstance,
   limites: LimitesPorConta,
-): preHandlerHookHandler {
+): preValidationHookHandler {
   if (typeof app.createRateLimit !== 'function') {
     throw new Error(
       'limite por conta: registre o @fastify/rate-limit antes de criar o hook',

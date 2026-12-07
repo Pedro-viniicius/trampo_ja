@@ -214,6 +214,32 @@ describe('erros 4xx do Fastify e de plugins', () => {
     expect(r.corpo).toEqual({ erro: 'muitas_requisicoes' });
   });
 
+  it('URL malformada (FST_ERR_BAD_URL) responde 400 requisicao_invalida sem ecoar o caminho e sem registrar o erro', async () => {
+    const linhas: string[] = [];
+    app = criarServidor({
+      logger: criarLogger({
+        nivel: 'trace',
+        destino: { write: (linha) => void linhas.push(linha) },
+      }),
+    });
+    app.get('/perfis/:contaId', async () => ({}));
+
+    const resposta = await app.inject({
+      method: 'GET',
+      url: `/perfis/${EMAIL}%E0%A4%A`,
+    });
+
+    expect(resposta.statusCode).toBe(400);
+    expect(resposta.body).toBe('{"erro":"requisicao_invalida"}');
+    const log = linhas.join('');
+    expect(log).not.toContain(EMAIL);
+    expect(log).not.toContain('FST_ERR');
+    // Nenhuma linha com o erro: a mensagem do FST_ERR_BAD_URL traz o caminho.
+    expect(
+      linhas.map((linha) => JSON.parse(linha)).filter((r) => 'err' in r),
+    ).toEqual([]);
+  });
+
   it('4xx sem código conhecido responde requisicao_invalida', () => {
     expect(
       respostaParaErro(Object.assign(new Error('x'), { statusCode: 418 })),

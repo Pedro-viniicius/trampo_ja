@@ -1,5 +1,8 @@
 import { ErroDeValidacao } from '../../../compartilhado/dominio/erros.js';
-import { contemCaractereNulo } from '../../../compartilhado/dominio/texto.js';
+import {
+  prepararTexto,
+  textoLongoInvalido,
+} from '../../../compartilhado/dominio/texto.js';
 
 /**
  * Limite do texto da mensagem (plano, "Limites de domínio"): 1 a 2000
@@ -17,7 +20,7 @@ export interface Mensagem {
   readonly id: string;
   readonly conversaId: string;
   readonly autorId: string;
-  /** Já aparado nas pontas. */
+  /** Em NFC e aparado nas pontas. */
   readonly texto: string;
   readonly enviadaEm: Date;
 }
@@ -32,8 +35,10 @@ export interface ContextoDaMensagem {
 /**
  * Cria a mensagem a partir do texto como chegou da borda (`unknown`).
  * Ausente, nulo ou só espaços → `obrigatorio`; acima do limite → `tamanho`;
- * outro tipo ou caractere nulo → `invalido`. O erro só leva o nome do campo,
- * nunca o texto (CA15).
+ * outro tipo ou caractere proibido em texto longo (`textoLongoInvalido`:
+ * controle que não é quebra de linha nem tab, inclusive o nulo, bidi,
+ * invisível) → `invalido`. O texto sai em NFC e aparado. O erro só leva o
+ * nome do campo, nunca o texto (CA15).
  */
 export function criarMensagem(
   texto: unknown,
@@ -42,10 +47,10 @@ export function criarMensagem(
   if (texto === undefined || texto === null) {
     throw ErroDeValidacao.doCampo('texto', 'obrigatorio');
   }
-  if (typeof texto !== 'string' || contemCaractereNulo(texto)) {
+  if (typeof texto !== 'string' || textoLongoInvalido(texto)) {
     throw ErroDeValidacao.doCampo('texto', 'invalido');
   }
-  const aparado = texto.trim();
+  const aparado = prepararTexto(texto);
   if (aparado === '') {
     throw ErroDeValidacao.doCampo('texto', 'obrigatorio');
   }

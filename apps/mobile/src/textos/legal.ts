@@ -20,7 +20,7 @@ export type DocumentoLegal = {
 
 export const politicaDePrivacidade: DocumentoLegal = {
   titulo: 'Política de Privacidade',
-  versao: '2026-11-19',
+  versao: '2026-11-25',
   rascunho: true,
   secoes: [
     {
@@ -41,7 +41,7 @@ export const politicaDePrivacidade: DocumentoLegal = {
         'Mensagens: o texto das conversas que você troca com outras pessoas dentro do aplicativo.',
         'Avaliações e favoritos: quando um trampo termina, quem publicou e quem fez o trampo podem avaliar um ao outro. A avaliação tem uma nota de 1 a 5, destaques escolhidos de uma lista (por exemplo, "pontual") e, se você quiser, um comentário. Você também pode guardar na sua lista de favoritos uma pessoa com quem já teve uma candidatura (a "equipe favorita").',
         'Registros de acesso: quando o aplicativo fala com o servidor, o servidor registra o endereço IP, a data e a hora, o método e a rota acessada (sem os valores que você digitou) e o resultado do pedido. Esses registros não incluem e-mail, senha, nome nem o conteúdo de mensagens e anúncios.',
-        'No aparelho, o aplicativo guarda o seu token de acesso no armazenamento seguro do sistema (Keychain no iOS, Keystore no Android). O aplicativo não usa telemetria, relatório de falhas, rastreadores nem publicidade.',
+        'No aparelho, o aplicativo guarda no armazenamento seguro do sistema (Keychain no iOS, Keystore no Android): o seu token de acesso; um código calculado a partir do seu e-mail, que serve só para reconhecer a mesma conta quando você entra de novo; a forma de entrada (senha ou Google); e o modo de uso que você escolheu (freela ou contratante). O token, o código e a forma de entrada são apagados quando você sai da conta, quando exclui a conta ou quando a sessão expira. O modo de uso é uma preferência do aparelho, não identifica você e continua guardado depois que você sai. O aplicativo não usa telemetria, relatório de falhas, rastreadores nem publicidade.',
       ],
     },
     {

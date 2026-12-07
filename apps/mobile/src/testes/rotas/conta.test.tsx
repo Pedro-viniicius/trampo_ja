@@ -255,6 +255,28 @@ describe('Cadastro (CA1, CA2)', () => {
     );
   });
 
+  it('CA7 — 400 com senha invalido (senha comum) mostra o texto próprio no campo e não entra', async () => {
+    const fetch = criarFetchFalso().responder('POST /contas', {
+      status: 400,
+      corpo: {
+        erro: 'dados_invalidos',
+        campos: [{ campo: 'senha', motivo: 'invalido' }],
+      },
+    });
+    const { armazenamento } = await renderizarConta('/cadastro', { fetch });
+    await screen.findByText(textos.cadastro.privacidade);
+
+    await escolherObjetivo();
+    await preencher(EMAIL, '12345678');
+    await fireEvent.press(
+      screen.getByRole('button', { name: textos.cadastro.criarConta }),
+    );
+
+    expect(await screen.findByText(textos.erros.senha_comum)).toBeTruthy();
+    expect(screen.queryByText(textos.erros.senha_curta)).toBeNull();
+    expect(armazenamento.atual()).toBeNull();
+  });
+
   it('valida no aparelho antes de enviar: senha de 7 caracteres', async () => {
     const fetch = criarFetchFalso();
     await renderizarConta('/cadastro', { fetch });

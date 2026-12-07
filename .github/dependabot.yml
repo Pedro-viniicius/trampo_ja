@@ -1,0 +1,116 @@
+# Atualizações automáticas de dependências (S-D7; ver
+# docs/produto/planos/vistoria-seguranca.md, etapa 3).
+#
+# - O SDK do Expo sobe em plano próprio, com `npx expo install --fix`. Por isso
+#   o `ignore` barra o major de expo*, @expo/* e jest-expo, o major e o minor de
+#   react-native, react-native-*, @react-native/* e @types/react, e qualquer
+#   versão de react e react-dom (o RN exige o react idêntico ao do renderer
+#   embutido). O que sobra no grupo expo-react-native é sobretudo patch (e minor
+#   de expo-*); rode `npx expo install --check` no PR antes do merge.
+# - cooldown de 3 dias: o mesmo prazo do minimumReleaseAge do
+#   pnpm-workspace.yaml, para o PR não pedir uma versão que o pnpm recusa.
+# - Atualização de segurança (advisory) não espera o cooldown nem o horário.
+version: 2
+updates:
+  - package-ecosystem: npm
+    # Raiz do workspace pnpm (pnpm-workspace.yaml e pnpm-lock.yaml).
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      # O primeiro grupo que casa vence: o do Expo vem antes de ferramentas
+      # para jest-expo e @types/react seguirem o SDK.
+      expo-react-native:
+        patterns:
+          - expo
+          - expo-*
+          - "@expo/*"
+          - "@expo-google-fonts/*"
+          - jest-expo
+          - react
+          - react-dom
+          - "@types/react"
+          - react-native
+          - react-native-*
+          - "@react-native/*"
+          - "@react-native-google-signin/*"
+          - "@tanstack/react-query"
+      api:
+        patterns:
+          - fastify
+          - "@fastify/*"
+          - kysely
+          - pg
+          - "@types/pg"
+          - jose
+      ferramentas:
+        dependency-type: development
+    ignore:
+      - dependency-name: expo
+        update-types: ["version-update:semver-major"]
+      - dependency-name: expo-*
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@expo/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: jest-expo
+        update-types: ["version-update:semver-major"]
+      - dependency-name: react-native
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: react-native-*
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "@react-native/*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "@types/react"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "@react-native-google-signin/*"
+        update-types: ["version-update:semver-major"]
+      # Sem update-types: nenhuma versão; react e react-dom sobem só com o SDK.
+      - dependency-name: react
+      - dependency-name: react-dom
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/Sao_Paulo
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  # Atualiza o digest do postgres:16 só no docker-compose.yml. O PR precisa
+  # repetir o mesmo digest em .github/workflows/ci.yml (services.banco.image);
+  # o job `integracao` falha enquanto os dois forem diferentes.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: monthly
+      timezone: America/Sao_Paulo
+    commit-message:
+      prefix: "chore(docker)"
+    ignore:
+      # O banco fica no Postgres 16 (CLAUDE.md); major sobe em plano próprio.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]

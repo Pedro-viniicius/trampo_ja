@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync, onSendHookHandler } from 'fastify';
+import type { FastifyPluginAsync } from 'fastify';
 import { ErroDeRegra } from '../../../../compartilhado/dominio/erros.js';
 import {
   exigirAutenticacao,
@@ -207,15 +207,6 @@ function confirmacaoDo(
   return { senha: corpo?.senha };
 }
 
-/**
- * `Cache-Control: no-store` em toda resposta das rotas com senha, inclusive
- * nos erros (CA24): nem a exportação nem a recusa ficam em cache.
- */
-const semCache: onSendHookHandler = async (_requisicao, resposta, corpo) => {
-  resposta.header('cache-control', 'no-store');
-  return corpo;
-};
-
 export interface OpcoesDasRotasDeContas {
   /**
    * Registra `POST /contas/eu/exclusao` e `POST /contas/eu/exportacao`.
@@ -358,10 +349,12 @@ export function criarRotasDeContas(
         return;
       }
 
-      // A senha e o token só chegam pelo corpo, nunca pela URL (CA24).
+      // A senha e o token só chegam pelo corpo, nunca pela URL (CA24). O
+      // `cache-control: no-store` de toda resposta, inclusive dos erros, vem
+      // de `criarServidor` (cabeçalhos de segurança).
       autenticadas.post<{ Body: ConfirmacaoDeIdentidade | undefined }>(
         '/contas/eu/exclusao',
-        { schema: { body: CORPO_DA_CONFIRMACAO }, onSend: semCache },
+        { schema: { body: CORPO_DA_CONFIRMACAO } },
         async (requisicao, resposta) => {
           await casos.excluirConta(
             requisicao.contaId,
@@ -379,7 +372,6 @@ export function criarRotasDeContas(
             body: CORPO_DA_CONFIRMACAO,
             response: { 200: RESPOSTA_DA_EXPORTACAO },
           },
-          onSend: semCache,
         },
         async (requisicao, resposta) => {
           // O serializador compilado do schema fechado da resposta (CA19).

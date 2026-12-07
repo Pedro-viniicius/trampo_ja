@@ -1,8 +1,8 @@
 # Política de Privacidade — Trampo Já
 
-> **RASCUNHO — sujeito a revisão jurídica, não publicar.** Este texto é um rascunho de trabalho. Não é aconselhamento jurídico, não foi revisado por advogado e não vale como documento definitivo. Os trechos entre colchetes, como [NOME DO CONTROLADOR], [CPF/CNPJ], [E-MAIL DE CONTATO], [ENDEREÇO DE HOSPEDAGEM], [PRAZO E FORMA DE GUARDA DOS REGISTROS DE ACESSO] e [PRAZO DE CÓPIAS DE SEGURANÇA], ainda precisam ser preenchidos pelo responsável pelo app. A revisão jurídica deve confirmar, em especial, as bases legais, o prazo e a forma de guarda dos registros de acesso e o prazo das cópias de segurança. Versão 2026-11-19, redigida em 23 de outubro de 2026 e atualizada em 13 de novembro de 2026 (avaliações e favoritos) e em 19 de novembro de 2026 (login com Google).
+> **RASCUNHO — sujeito a revisão jurídica, não publicar.** Este texto é um rascunho de trabalho. Não é aconselhamento jurídico, não foi revisado por advogado e não vale como documento definitivo. Os trechos entre colchetes, como [NOME DO CONTROLADOR], [CPF/CNPJ], [E-MAIL DE CONTATO], [ENDEREÇO DE HOSPEDAGEM], [PRAZO E FORMA DE GUARDA DOS REGISTROS DE ACESSO] e [PRAZO DE CÓPIAS DE SEGURANÇA], ainda precisam ser preenchidos pelo responsável pelo app. A revisão jurídica deve confirmar, em especial, as bases legais, o prazo e a forma de guarda dos registros de acesso e o prazo das cópias de segurança. Versão 2026-11-25, redigida em 23 de outubro de 2026 e atualizada em 13 de novembro de 2026 (avaliações e favoritos), em 19 de novembro de 2026 (login com Google) e em 25 de novembro de 2026 (dados guardados no aparelho).
 
-**Versão:** 2026-11-19
+**Versão:** 2026-11-25
 
 ## Quem somos e a quem este texto se aplica
 
@@ -28,7 +28,7 @@ Avaliações e favoritos: quando um trampo termina, quem publicou e quem fez o t
 
 Registros de acesso: quando o aplicativo fala com o servidor, o servidor registra o endereço IP, a data e a hora, o método e a rota acessada (sem os valores que você digitou) e o resultado do pedido. Esses registros não incluem e-mail, senha, nome nem o conteúdo de mensagens e anúncios.
 
-No aparelho, o aplicativo guarda o seu token de acesso no armazenamento seguro do sistema (Keychain no iOS, Keystore no Android). O aplicativo não usa telemetria, relatório de falhas, rastreadores nem publicidade.
+No aparelho, o aplicativo guarda no armazenamento seguro do sistema (Keychain no iOS, Keystore no Android): o seu token de acesso; um código calculado a partir do seu e-mail, que serve só para reconhecer a mesma conta quando você entra de novo; a forma de entrada (senha ou Google); e o modo de uso que você escolheu (freela ou contratante). O token, o código e a forma de entrada são apagados quando você sai da conta, quando exclui a conta ou quando a sessão expira. O modo de uso é uma preferência do aparelho, não identifica você e continua guardado depois que você sai. O aplicativo não usa telemetria, relatório de falhas, rastreadores nem publicidade.
 
 ## Para que usamos os dados e em que base legal
 
