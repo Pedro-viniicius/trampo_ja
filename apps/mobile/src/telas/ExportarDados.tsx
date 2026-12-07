@@ -1,9 +1,22 @@
 import { type ComponentRef, useRef } from 'react';
-import { Text, type TextInput, View } from 'react-native';
-import { Aviso, Botao, CampoDeTexto, Motivo } from '../componentes';
-import { cores, espaco, tipografia } from '../tema/tokens';
+import { type TextInput, View } from 'react-native';
+import {
+  Aviso,
+  Botao,
+  CampoDeTexto,
+  ConfirmacaoComGoogle,
+  Motivo,
+} from '../componentes';
+import { espaco } from '../tema/tokens';
 import { textos } from '../textos/pt-BR';
-import { FocarPrimeiroErro, Paragrafo, Rolavel, Titulo } from './base';
+import {
+  Cartao,
+  FocarPrimeiroErro,
+  ListaComMarcadores,
+  Paragrafo,
+  Rolavel,
+  TituloDoCartao,
+} from './base';
 import type { PropsDeExportarDados } from './tipos';
 
 export function ExportarDados({
@@ -15,60 +28,84 @@ export function ExportarDados({
   semConexao,
   onGerar,
   onVoltar,
+  metodo = 'senha',
+  googleDisponivel = false,
+  confirmacaoGoogle = 'pendente',
+  emailDoGoogle,
+  erroDoGoogle,
+  onConfirmarComGoogle,
 }: PropsDeExportarDados) {
   const t = textos.exportarDados;
   const refSenha = useRef<ComponentRef<typeof TextInput>>(null);
   const gerando = situacao === 'gerando';
-  const semSenha = senha.length === 0;
-  const bloqueado = semSenha || Boolean(semConexao) || gerando;
+  // D80: a conta tem um só método; com Google, a confirmação substitui a senha.
+  const comGoogle = metodo === 'google';
+  const googleUtilizavel = googleDisponivel && Boolean(onConfirmarComGoogle);
+  const semIdentidade = comGoogle
+    ? !googleUtilizavel || confirmacaoGoogle !== 'confirmado'
+    : senha.length === 0;
+  const bloqueado = semIdentidade || Boolean(semConexao) || gerando;
   const motivo = semConexao
     ? t.semConexaoMotivo
-    : semSenha
-      ? t.motivoSenha
-      : null;
+    : !semIdentidade
+      ? null
+      : !comGoogle
+        ? t.motivoSenha
+        : googleUtilizavel
+          ? textos.confirmacaoGoogle.motivo
+          : // Indisponível (CA106): o aviso logo acima já diz o motivo.
+            null;
 
   return (
     <Rolavel titulo={t.titulo} onVoltar={onVoltar} semConexao={semConexao}>
-      <FocarPrimeiroErro campos={[{ ref: refSenha, erro: erroDaSenha }]} />
+      {comGoogle ? null : (
+        <FocarPrimeiroErro campos={[{ ref: refSenha, erro: erroDaSenha }]} />
+      )}
       <Paragrafo texto={t.intro} />
-      <Titulo texto={t.oQueVem} />
-      <View style={{ gap: espaco[2] }}>
-        {t.itens.map((item) => (
-          <View key={item} style={{ flexDirection: 'row', gap: espaco[2] }}>
-            <Text
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-              style={{
-                color: cores.texto,
-                fontSize: tipografia.tamanho.corpo,
-                lineHeight: tipografia.lineHeight.corpo,
-              }}
-            >
-              {'•'}
-            </Text>
-            <View style={{ flex: 1 }}>
-              <Paragrafo texto={item} />
-            </View>
-          </View>
-        ))}
-      </View>
-      <Paragrafo texto={t.formato} secundario />
+      <Cartao gap={espaco.m - 4}>
+        <TituloDoCartao texto={t.oQueVem} />
+        <ListaComMarcadores
+          itens={comGoogle ? [...t.itens, t.itemGoogle] : t.itens}
+        />
+        <Paragrafo texto={t.formato} secundario />
+      </Cartao>
       <Aviso variante="info" texto={t.aviso} />
-      <CampoDeTexto
-        rotulo={t.senha}
-        tipo="senha"
-        secureTextEntry
-        valor={senha}
-        onChangeText={onMudarSenha}
-        ajuda={t.ajudaSenha}
-        erro={erroDaSenha}
-        inputRef={refSenha}
-        rotuloMostrarSenha={t.mostrarSenha}
-        rotuloOcultarSenha={t.ocultarSenha}
-        editable={!gerando}
-        returnKeyType="done"
-      />
-      <View style={{ gap: espaco[2] }}>
+      {comGoogle ? (
+        googleUtilizavel ? (
+          <Cartao gap={espaco.m - 4}>
+            <ConfirmacaoComGoogle
+              situacao={confirmacaoGoogle}
+              email={emailDoGoogle}
+              erro={erroDoGoogle}
+              disponivel
+              desabilitado={Boolean(semConexao) || gerando}
+              onConfirmar={() => onConfirmarComGoogle?.()}
+            />
+          </Cartao>
+        ) : (
+          <ConfirmacaoComGoogle
+            situacao={confirmacaoGoogle}
+            disponivel={false}
+            onConfirmar={() => undefined}
+          />
+        )
+      ) : (
+        <CampoDeTexto
+          rotulo={t.senha}
+          tipo="senha"
+          secureTextEntry
+          valor={senha}
+          onChangeText={onMudarSenha}
+          ajuda={t.ajudaSenha}
+          erro={erroDaSenha}
+          inputRef={refSenha}
+          rotuloMostrarSenha={t.mostrarSenha}
+          rotuloOcultarSenha={t.ocultarSenha}
+          editable={!gerando}
+          returnKeyType="done"
+        />
+      )}
+      <View style={{ gap: espaco.s }}>
         {situacao === 'gerado' ? (
           <Aviso variante="sucesso" texto={t.gerado} />
         ) : null}
@@ -81,7 +118,7 @@ export function ExportarDados({
           onPress={onGerar}
         />
         {motivo ? <Motivo texto={motivo} /> : null}
-        <Botao texto={t.voltar} variante="secundario" onPress={onVoltar} />
+        <Botao texto={t.voltar} variante="contorno" onPress={onVoltar} />
       </View>
     </Rolavel>
   );

@@ -77,12 +77,16 @@ describe('criarLogger', () => {
     }
     expect(caminhos).toContain('*.telefone');
     for (const chave of [
+      'idToken',
+      'idTokenGoogle',
+      'sub',
       'cidade',
       'descricao',
       'habilidades',
       'texto',
       'mensagem',
       'titulo',
+      'comentario',
     ]) {
       expect(caminhos).toContain(chave);
       expect(caminhos).toContain('*.'.repeat(PROFUNDIDADE_DO_REDACT) + chave);
@@ -153,7 +157,7 @@ describe('CA15 — logs da API sem dado pessoal', () => {
     expect(registro.headers.authorization).toBe(CENSURA);
   });
 
-  it('Dado uma rota que loga perfil, trampo, candidatura e mensagem por descuido, então cidade, descrição, habilidades, título, mensagem e texto saem como [redigido]', async () => {
+  it('Dado uma rota que loga perfil, trampo, candidatura, mensagem e avaliação por descuido, então cidade, descrição, habilidades, título, mensagem, texto e comentário saem como [redigido]', async () => {
     const { app, log } = montar();
     const CIDADE = 'Lavras do Sul';
     const DESCRICAO = 'Conserto portões na rua das Flores, 123';
@@ -161,6 +165,8 @@ describe('CA15 — logs da API sem dado pessoal', () => {
     const TEXTO = 'me liga no fim da tarde, por favor';
     const TITULO = 'Portão da casa da Dona Cida';
     const MENSAGEM = 'Sou vizinho, moro no 125';
+    // CA93: o comentário da avaliação é texto livre de quem avalia.
+    const COMENTARIO = 'Chegou atrasado, mas o João da padaria indicou';
     app.post('/descuido', async (requisicao) => {
       requisicao.log.info({ body: requisicao.body }, 'log descuidado');
       return { ok: true };
@@ -176,6 +182,7 @@ describe('CA15 — logs da API sem dado pessoal', () => {
         titulo: TITULO,
         mensagem: MENSAGEM,
         conversa: { texto: TEXTO },
+        avaliacao: { nota: 4, comentario: COMENTARIO },
       },
     });
 
@@ -189,13 +196,17 @@ describe('CA15 — logs da API sem dado pessoal', () => {
       TEXTO,
       TITULO,
       MENSAGEM,
+      COMENTARIO,
     ]) {
       expect(texto).not.toContain(valor);
     }
     const registro = log
       .registros()
       .find((r) => r.msg === 'log descuidado') as {
-      body: Record<string, unknown> & { conversa: { texto: unknown } };
+      body: Record<string, unknown> & {
+        conversa: { texto: unknown };
+        avaliacao: { nota: unknown; comentario: unknown };
+      };
     };
     expect(registro.body.cidade).toBe(CENSURA);
     expect(registro.body.descricao).toBe(CENSURA);
@@ -203,6 +214,9 @@ describe('CA15 — logs da API sem dado pessoal', () => {
     expect(registro.body.titulo).toBe(CENSURA);
     expect(registro.body.mensagem).toBe(CENSURA);
     expect(registro.body.conversa.texto).toBe(CENSURA);
+    expect(registro.body.avaliacao.comentario).toBe(CENSURA);
+    // Só a chave sensível sai redigida: a nota fica.
+    expect(registro.body.avaliacao.nota).toBe(4);
   });
 
   it('redige a chave sensível no nível mais fundo coberto', async () => {
@@ -352,6 +366,50 @@ describe('CA15 — logs da API sem dado pessoal', () => {
     });
 
     expect(log.texto()).not.toContain(TOKEN);
+  });
+
+  it('CA104 — Dado uma rota que loga o corpo do login Google e da reautenticação por descuido, então idToken, idTokenGoogle e sub saem como [redigido]', async () => {
+    const { app, log } = montar();
+    const ID_TOKEN = 'eyJhbGciOiJSUzI1NiJ9.idTokenDoGoogle.assinatura';
+    const ID_TOKEN_REAUT = 'eyJhbGciOiJSUzI1NiJ9.reautenticacao.assinatura';
+    const SUB = '109876543210987654321';
+    app.post('/descuido-google', async (requisicao) => {
+      requisicao.log.info(
+        {
+          body: requisicao.body,
+          identidade: { provedor: 'google', sub: SUB },
+        },
+        'log do google',
+      );
+      return { ok: true };
+    });
+
+    await app.inject({
+      method: 'POST',
+      url: '/descuido-google',
+      payload: {
+        idToken: ID_TOKEN,
+        aceiteDosTermos: true,
+        confirmacao: { idTokenGoogle: ID_TOKEN_REAUT },
+      },
+    });
+
+    const texto = log.texto();
+    for (const valor of [ID_TOKEN, ID_TOKEN_REAUT, SUB]) {
+      expect(texto).not.toContain(valor);
+    }
+    const registro = log.registros().find((r) => r.msg === 'log do google') as {
+      body: {
+        idToken: string;
+        aceiteDosTermos: boolean;
+        confirmacao: { idTokenGoogle: string };
+      };
+      identidade: { provedor: string; sub: string };
+    };
+    expect(registro.body.idToken).toBe(CENSURA);
+    expect(registro.body.aceiteDosTermos).toBe(true);
+    expect(registro.body.confirmacao.idTokenGoogle).toBe(CENSURA);
+    expect(registro.identidade).toEqual({ provedor: 'google', sub: CENSURA });
   });
 });
 

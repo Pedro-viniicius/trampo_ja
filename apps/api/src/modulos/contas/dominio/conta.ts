@@ -5,26 +5,31 @@ import type { ContaId } from './portas.js';
 interface DadosDaConta {
   readonly id: ContaId;
   readonly email: Email;
-  readonly senhaHash: string;
+  /** `null` na conta criada pelo login com Google (sem senha, D81). */
+  readonly senhaHash: string | null;
   readonly criadaEm: Date;
 }
 
 /**
- * Conta de acesso: e-mail e hash da senha. A senha em texto puro nunca chega
- * aqui. `toJSON` omite o e-mail (dado pessoal) e o hash, para que um log
+ * Conta de acesso: e-mail e hash da senha (ou `null`, na conta só-Google:
+ * ela entra pela identidade externa, ADR-012). A senha em texto puro nunca
+ * chega aqui. `toJSON` omite o e-mail (dado pessoal) e o hash, para que um log
  * acidental da entidade não vaze nenhum dos dois (CA15).
  */
 export class Conta {
   readonly id: ContaId;
   readonly email: Email;
-  readonly senhaHash: string;
+  readonly senhaHash: string | null;
   readonly #criadaEm: Date;
 
   private constructor(dados: DadosDaConta) {
     if (typeof dados.id !== 'string' || dados.id === '') {
       throw new TypeError('Conta: id vazio');
     }
-    if (typeof dados.senhaHash !== 'string' || dados.senhaHash === '') {
+    if (
+      dados.senhaHash !== null &&
+      (typeof dados.senhaHash !== 'string' || dados.senhaHash === '')
+    ) {
       throw new TypeError('Conta: hash de senha vazio');
     }
     if (Number.isNaN(dados.criadaEm.getTime())) {

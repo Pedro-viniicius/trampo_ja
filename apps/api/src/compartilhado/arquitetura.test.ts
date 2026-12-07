@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * Fronteiras do monólito modular hexagonal, checadas pelos imports:
- * (a) nada em `dominio/` ou `aplicacao/` importa `fastify`, `kysely` ou `pg`;
+ * (a) nada em `dominio/` ou `aplicacao/` importa `fastify`, `kysely`, `pg` ou `jose`;
  * (b) um módulo só importa outro pela fachada `src/modulos/<outro>/index.ts`.
  *
  * Lê os arquivos com regex, sem dependência nova. Vale para os módulos que
@@ -16,7 +16,14 @@ const RAIZ_SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PASTA_MODULOS = join(RAIZ_SRC, 'modulos');
 const PASTA_DOMINIO_COMPARTILHADO = join(RAIZ_SRC, 'compartilhado', 'dominio');
 
-const PACOTES_PROIBIDOS_NO_NUCLEO = ['fastify', '@fastify', 'kysely', 'pg'];
+const PACOTES_PROIBIDOS_NO_NUCLEO = [
+  'fastify',
+  '@fastify',
+  'kysely',
+  'pg',
+  // O verificador do ID token do Google fica no adaptador (porta no domínio).
+  'jose',
+];
 const CAMADAS_DO_NUCLEO = ['dominio', 'aplicacao'];
 
 interface Arquivo {
@@ -196,6 +203,27 @@ describe('verificador de fronteiras', () => {
     ]);
 
     expect(achados).toHaveLength(4);
+  });
+
+  it('(a) acusa jose no núcleo e o aceita no adaptador do Google', () => {
+    const achados = violacoes(raiz, [
+      arquivo(
+        'modulos/contas/aplicacao/casos-de-uso.ts',
+        "import { jwtVerify } from 'jose';",
+      ),
+      arquivo(
+        'modulos/contas/dominio/portas.ts',
+        "import type { JWTPayload } from 'jose/jwt/verify';",
+      ),
+      arquivo(
+        'modulos/contas/adaptadores/google/verificador-jose.ts',
+        "import { createRemoteJWKSet, jwtVerify } from 'jose';",
+      ),
+      arquivo('modulos/contas/dominio/conta.ts', "import x from 'jose-like';"),
+    ]);
+
+    expect(achados).toHaveLength(2);
+    expect(achados[0]).toContain("núcleo importa 'jose'");
   });
 
   it('(a) aceita fastify, kysely e pg em adaptadores e fora do núcleo, e pacotes parecidos', () => {

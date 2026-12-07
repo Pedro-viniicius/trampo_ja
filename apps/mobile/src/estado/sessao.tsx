@@ -17,7 +17,13 @@ import {
 import { urlDaApi } from '../api/config';
 import { sair as sairDaApi } from '../api/contas';
 import type { ChaveDeErro } from '../textos/pt-BR';
-import type { ArmazenamentoDeToken } from './armazenamento-token';
+import {
+  type ArmazenamentoDeToken,
+  ehMetodoDaSessao,
+  type MetodoDaSessao,
+} from './armazenamento-token';
+
+export type { MetodoDaSessao };
 
 export type StatusDaSessao = 'carregando' | 'anonimo' | 'autenticado';
 
@@ -39,10 +45,18 @@ export interface RetornoDaSessao {
 export interface Sessao {
   readonly status: StatusDaSessao;
   /**
-   * Grava o token e a impressão do `email` (D43) e passa a `autenticado`
-   * (CA1). Sem `email`, a sessão fica sem impressão.
+   * Grava o token, a impressão do `email` (D43) e o `metodo` (D80) e passa a
+   * `autenticado` (CA1). Sem `email`, a sessão fica sem impressão; sem
+   * `metodo`, vale `senha`.
    */
-  entrar(token: string, email?: string): Promise<void>;
+  entrar(token: string, email?: string, metodo?: MetodoDaSessao): Promise<void>;
+  /**
+   * Como a sessão atual foi aberta (D80): decide se a exclusão e a
+   * exportação pedem a senha ou "Confirmar com Google". Sem sessão, ou sem
+   * o método gravado (sessão de antes do login com Google, porta sem
+   * `lerMetodo` ou leitura que falhou), `senha`.
+   */
+  metodo(): MetodoDaSessao;
   /**
    * Passa a anônimo, apaga o token, a impressão e o cache sem esperar a rede
    * (S6) e só então dispara o `DELETE /sessoes` em segundo plano, com o token
@@ -165,6 +179,26 @@ export function rotaParaAConta(
  */
 const CONTA_ILEGIVEL = 'ilegivel';
 
+/** Método de uma sessão sem método gravado (D80). */
+const METODO_PADRAO: MetodoDaSessao = 'senha';
+
+/** Lê o método da porta; ausente, desconhecido ou ilegível vale `senha`. */
+async function lerMetodoDaPorta(
+  armazenamento: ArmazenamentoDeToken,
+): Promise<MetodoDaSessao> {
+  if (armazenamento.lerMetodo === undefined) {
+    return METODO_PADRAO;
+  }
+  try {
+    const metodo = await armazenamento.lerMetodo();
+    return ehMetodoDaSessao(metodo) ? metodo : METODO_PADRAO;
+  } catch {
+    // Sem log (CA15). Uma conta Google vê o pedido de senha e pode sair e
+    // entrar de novo com Google, o que grava o método.
+    return METODO_PADRAO;
+  }
+}
+
 const ContextoDaSessao = createContext<{
   readonly sessao: Sessao;
   readonly cliente: ClienteHttp;
@@ -199,6 +233,8 @@ export function SessaoProvider({
   const geracaoAtual = useRef(0);
   /** Impressão da conta da sessão autenticada, para guardar no retorno. */
   const contaAtual = useRef<string | undefined>(undefined);
+  /** Método da sessão autenticada (D80). */
+  const metodoAtual = useRef<MetodoDaSessao>(METODO_PADRAO);
   const rotaAtual = useRef(obterRotaAtual);
   rotaAtual.current = obterRotaAtual;
 
@@ -242,6 +278,7 @@ export function SessaoProvider({
         };
       }
       contaAtual.current = undefined;
+      metodoAtual.current = METODO_PADRAO;
       geracaoAtual.current += 1;
       if (statusAtual.current !== 'anonimo') {
         definirStatus('anonimo');
@@ -312,11 +349,12 @@ export function SessaoProvider({
     enfileirar(async () => {
       const token = await armazenamento.ler();
       if (!token) {
-        return { token, conta: undefined };
+        return { token, conta: undefined, metodo: METODO_PADRAO };
       }
+      const metodo = await lerMetodoDaPorta(armazenamento);
       if (armazenamento.lerConta === undefined) {
         // Porta sem impressão (só em testes): a sessão fica sem conta.
-        return { token, conta: undefined };
+        return { token, conta: undefined, metodo };
       }
       let conta: string;
       try {
@@ -329,12 +367,13 @@ export function SessaoProvider({
         // (falha fechada), e a sessão continua.
         conta = CONTA_ILEGIVEL;
       }
-      return { token, conta };
+      return { token, conta, metodo };
     }).then(
-      ({ token, conta }) => {
+      ({ token, conta, metodo }) => {
         if (montado && statusAtual.current === 'carregando') {
           if (token) {
             contaAtual.current = conta;
+            metodoAtual.current = metodo;
           }
           definirStatus(token ? 'autenticado' : 'anonimo');
         }
@@ -352,7 +391,7 @@ export function SessaoProvider({
   }, [armazenamento, definirStatus, enfileirar]);
 
   const entrar = useCallback(
-    async (token: string, email?: string) => {
+    async (token: string, email?: string, metodo?: MetodoDaSessao) => {
       if (typeof token !== 'string' || token === '') {
         throw new Error('token ausente');
       }
@@ -360,8 +399,15 @@ export function SessaoProvider({
         typeof email === 'string' && email.trim() !== ''
           ? impressaoDaConta(email)
           : undefined;
-      await enfileirar(() => armazenamento.gravar(token, conta));
+      const metodoValido = ehMetodoDaSessao(metodo) ? metodo : undefined;
+      // Sem método, a porta recebe o mesmo de antes do login com Google.
+      await enfileirar(() =>
+        metodoValido === undefined
+          ? armazenamento.gravar(token, conta)
+          : armazenamento.gravar(token, conta, metodoValido),
+      );
       contaAtual.current = conta;
+      metodoAtual.current = metodoValido ?? METODO_PADRAO;
       geracaoAtual.current += 1;
       // O aviso de sessão expirada perde o sentido; a rota (com a conta a que
       // ela pertence) fica para o login que ainda não a consumiu.
@@ -378,6 +424,7 @@ export function SessaoProvider({
   const sair = useCallback(async () => {
     retorno.current = {};
     contaAtual.current = undefined;
+    metodoAtual.current = METODO_PADRAO;
     geracaoAtual.current += 1;
     definirStatus('anonimo');
     queryClient.clear();
@@ -411,6 +458,7 @@ export function SessaoProvider({
   const encerrarPorExclusao = useCallback(async () => {
     retorno.current = { aviso: 'conta_excluida' };
     contaAtual.current = undefined;
+    metodoAtual.current = METODO_PADRAO;
     geracaoAtual.current += 1;
     definirStatus('anonimo');
     await limparLocal();
@@ -427,6 +475,7 @@ export function SessaoProvider({
   }, []);
 
   const geracao = useCallback(() => geracaoAtual.current, []);
+  const metodo = useCallback(() => metodoAtual.current, []);
 
   const valor = useMemo(
     () => ({
@@ -438,6 +487,7 @@ export function SessaoProvider({
         encerrarPorExclusao,
         consumirRetorno,
         geracao,
+        metodo,
       },
       cliente,
     }),
@@ -449,6 +499,7 @@ export function SessaoProvider({
       encerrarPorExclusao,
       consumirRetorno,
       geracao,
+      metodo,
       cliente,
     ],
   );

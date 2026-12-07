@@ -18,6 +18,7 @@ import type { Aplicacao } from './composicao.js';
 const simulados = vi.hoisted(() => ({
   montarAplicacao: vi.fn(),
   criarConexao: vi.fn(),
+  googleClientIds: [] as string[],
 }));
 
 vi.mock('./composicao.js', () => ({
@@ -33,6 +34,7 @@ vi.mock('./config.js', async (original) => ({
     databaseUrl: URL_DO_BANCO,
     porta: 3000,
     trustProxy: false,
+    googleClientIds: simulados.googleClientIds,
   }),
 }));
 
@@ -121,9 +123,37 @@ afterEach(async () => {
   vi.restoreAllMocks();
   simulados.montarAplicacao.mockReset();
   simulados.criarConexao.mockReset();
+  simulados.googleClientIds = [];
   process.exitCode = undefined;
   await app?.close();
   app = undefined;
+});
+
+describe('servidor.ts — login com Google (CA106)', () => {
+  it('sem GOOGLE_CLIENT_IDS, a aplicação sobe sem verificador do Google', async () => {
+    await subir();
+
+    expect(escutar).toHaveBeenCalledOnce();
+    expect(simulados.montarAplicacao).toHaveBeenCalledOnce();
+    expect(simulados.montarAplicacao.mock.calls[0]?.[0]).not.toHaveProperty(
+      'verificadorGoogle',
+    );
+  });
+
+  it('com GOOGLE_CLIENT_IDS, cria o verificador com jose e o passa à composição, sem buscar as chaves na partida', async () => {
+    simulados.googleClientIds = [
+      '123456789012-web000.apps.googleusercontent.com',
+    ];
+    const buscar = vi.spyOn(globalThis, 'fetch');
+
+    await subir();
+
+    const opcoes = simulados.montarAplicacao.mock.calls[0]?.[0] as {
+      verificadorGoogle?: { verificar?: unknown };
+    };
+    expect(typeof opcoes.verificadorGoogle?.verificar).toBe('function');
+    expect(buscar).not.toHaveBeenCalled();
+  });
 });
 
 describe('servidor.ts — limpeza periódica (D40, CA46, CA47)', () => {

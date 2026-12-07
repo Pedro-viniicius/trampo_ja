@@ -3,8 +3,10 @@ import configDoApp, {
   type AmbienteDoBuild,
   BUILD_DE_PRODUCAO,
   conferirUrlDeProducao,
+  PLUGIN_DO_GOOGLE,
+  pluginDoGoogle,
 } from '../../app.config';
-import { urlDaApi } from '../api/config';
+import { configDoGoogle, urlDaApi } from '../api/config';
 
 // O app não tem @types/node: tipa só o que este teste usa (roda em Node no jest).
 declare const __dirname: string;
@@ -18,6 +20,7 @@ const appJson = require('../../app.json') as {
 };
 const pacote = require('../../package.json') as {
   scripts: Record<string, string>;
+  dependencies: Record<string, string>;
 };
 
 const contexto = (): ConfigContext => ({
@@ -173,7 +176,13 @@ describe('app.config.ts (CA53)', () => {
     const antes = {
       TRAMPOJA_BUILD: process.env.TRAMPOJA_BUILD,
       EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
+      EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
+        process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
     };
+    beforeEach(() => {
+      // O ambiente de quem roda os testes pode ter o ID iOS do Google.
+      delete process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+    });
     afterEach(() => {
       for (const [chave, valor] of Object.entries(antes)) {
         if (valor === undefined) {
@@ -219,6 +228,27 @@ describe('app.config.ts (CA53)', () => {
       process.env.EXPO_PUBLIC_API_URL = 'https://api.exemplo.com';
       expect(ler().exp).toMatchObject(appJson.expo as Record<string, unknown>);
     });
+
+    it('o getConfig do Expo acrescenta o plugin do Google com o ID iOS do ambiente (D84)', () => {
+      const { getConfig } = require('expo/config') as {
+        getConfig(
+          raiz: string,
+          opcoes: { skipSDKVersionRequirement: boolean },
+        ): { exp: { plugins?: unknown[] } };
+      };
+      delete process.env.TRAMPOJA_BUILD;
+      process.env.EXPO_PUBLIC_API_URL = 'http://10.0.0.2:3000';
+
+      const semId = getConfig(RAIZ_DO_APP, { skipSDKVersionRequirement: true });
+      expect(JSON.stringify(semId.exp.plugins)).not.toContain(PLUGIN_DO_GOOGLE);
+
+      process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID = ID_IOS;
+      const comId = getConfig(RAIZ_DO_APP, { skipSDKVersionRequirement: true });
+      expect(comId.exp.plugins).toContainEqual([
+        PLUGIN_DO_GOOGLE,
+        { iosUrlScheme: ESQUEMA_IOS },
+      ]);
+    });
   });
 
   it('build:producao é o build comum com TRAMPOJA_BUILD=producao', () => {
@@ -228,5 +258,110 @@ describe('app.config.ts (CA53)', () => {
     expect(pacote.scripts['build:producao']).toBe(
       `TRAMPOJA_BUILD=${BUILD_DE_PRODUCAO} ${pacote.scripts.build}`,
     );
+  });
+});
+
+// Valores fictícios no formato de um client ID do Google.
+const ID_IOS =
+  '123456789012-abcdef0123456789abcdef0123456789.apps.googleusercontent.com';
+const ESQUEMA_IOS =
+  'com.googleusercontent.apps.123456789012-abcdef0123456789abcdef0123456789';
+
+describe('app.config.ts: login com Google (D83, D84, CA106)', () => {
+  it('o app tem os identificadores da loja br.com.trampoja.app (D83)', () => {
+    const expo = appJson.expo as {
+      android?: { package?: string };
+      ios?: { bundleIdentifier?: string };
+    };
+    expect(expo.android?.package).toBe('br.com.trampoja.app');
+    expect(expo.ios?.bundleIdentifier).toBe('br.com.trampoja.app');
+  });
+
+  it('sem o ID iOS (ausente, vazio ou só espaços), o plugin do Google não entra', () => {
+    for (const id of [undefined, '', '   ']) {
+      const ctx = contexto();
+      const resultado = configDoApp(ctx, {
+        EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: id,
+      });
+      expect(resultado).toBe(ctx.config);
+      expect(JSON.stringify(resultado.plugins)).not.toContain(PLUGIN_DO_GOOGLE);
+      expect(pluginDoGoogle(id)).toBeNull();
+    }
+  });
+
+  it('com o ID iOS, acrescenta o plugin com iosUrlScheme invertido, sem mudar o resto', () => {
+    const ctx = contexto();
+    const resultado = configDoApp(ctx, {
+      EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: `  ${ID_IOS}  `,
+    });
+
+    expect(resultado.plugins).toEqual([
+      ...(appJson.expo.plugins ?? []),
+      [PLUGIN_DO_GOOGLE, { iosUrlScheme: ESQUEMA_IOS }],
+    ]);
+    const { plugins: _semPlugins, ...resto } = resultado;
+    const { plugins: _semPluginsDoJson, ...restoDoJson } = appJson.expo;
+    expect(resto).toEqual(restoDoJson);
+    // O app.json lido não é alterado.
+    expect(ctx.config.plugins).toEqual(appJson.expo.plugins);
+  });
+
+  it('o plugin do Google também entra no build de produção com URL https', () => {
+    const resultado = configDoApp(contexto(), {
+      ...producao('https://api.exemplo.com'),
+      EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: ID_IOS,
+    });
+    expect(resultado.plugins).toContainEqual([
+      PLUGIN_DO_GOOGLE,
+      { iosUrlScheme: ESQUEMA_IOS },
+    ]);
+  });
+
+  it.each([
+    'id-sentinela',
+    '123456789012-abc.apps.googleusercontent.com.exemplo.com',
+    'https://123456789012-abc.apps.googleusercontent.com',
+    '123456789012-ABC.apps.googleusercontent.com',
+    'com.googleusercontent.apps.123456789012-abc',
+    '-abc.apps.googleusercontent.com',
+  ])('ID iOS fora do formato (%j) lança sem repetir o valor', (id) => {
+    const mensagem = erroDe(() =>
+      configDoApp(contexto(), { EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: id }),
+    );
+    expect(mensagem).toMatch(
+      /^app\.config: EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID inválido/,
+    );
+    expect(mensagem).not.toContain(id);
+    expect(mensagem).not.toContain('sentinela');
+    // O app recusa o mesmo valor (o botão some, sem quebrar).
+    expect(
+      configDoGoogle(
+        {
+          EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ID_IOS,
+          EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: id,
+        },
+        'ios',
+      ),
+    ).toBeNull();
+  });
+
+  it('o formato do ID iOS concorda com configDoGoogle de src/api/config.ts', () => {
+    expect(
+      configDoGoogle(
+        {
+          EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ID_IOS,
+          EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: ID_IOS,
+        },
+        'ios',
+      ),
+    ).not.toBeNull();
+    expect(pluginDoGoogle(ID_IOS)).not.toBeNull();
+  });
+
+  it('as dependências do Google têm versão exata (D76, CA110)', () => {
+    expect(
+      pacote.dependencies['@react-native-google-signin/google-signin'],
+    ).toBe('17.0.0');
+    expect(pacote.dependencies['expo-dev-client']).toBe('58.0.21');
   });
 });

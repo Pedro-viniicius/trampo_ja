@@ -96,6 +96,8 @@ describe('montarAplicacao — rotas', () => {
       [
         'POST /contas',
         'POST /sessoes',
+        // Login com Google (CA99, CA107).
+        'POST /sessoes/google',
         'DELETE /sessoes',
         'POST /contas/eu/exclusao',
         'POST /contas/eu/exportacao',
@@ -124,6 +126,14 @@ describe('montarAplicacao — rotas', () => {
         'GET /conversas',
         'GET /conversas/:id/mensagens',
         'POST /conversas/:id/mensagens',
+        // V2b (CA87 a CA92): o módulo avaliacoes.
+        'POST /avaliacoes',
+        'GET /avaliacoes',
+        'GET /avaliacoes/resumos',
+        'GET /avaliacoes/feitas',
+        'GET /favoritos',
+        'PUT /favoritos/:contaId',
+        'DELETE /favoritos/:contaId',
       ].sort(),
     );
   });
@@ -166,6 +176,15 @@ describe('montarAplicacao — rotas', () => {
       'GET /conversas/:id/mensagens': ['leitura'],
       // S1 da L1: 30/min e, somado, o teto de 1000 a cada 24 h.
       'POST /conversas/:id/mensagens': ['mensagens', 'mensagens_dia'],
+      // CA94: avaliar é publicacao (30/h); favoritar e desfavoritar, escrita;
+      // os GET, leitura.
+      'POST /avaliacoes': ['publicacao'],
+      'GET /avaliacoes': ['leitura'],
+      'GET /avaliacoes/resumos': ['leitura'],
+      'GET /avaliacoes/feitas': ['leitura'],
+      'GET /favoritos': ['leitura'],
+      'PUT /favoritos/:contaId': ['escrita'],
+      'DELETE /favoritos/:contaId': ['escrita'],
     };
 
     const autenticadas = rotas.filter(
@@ -188,10 +207,11 @@ describe('montarAplicacao — rotas', () => {
     }
   });
 
-  it('as rotas públicas são só POST /contas e POST /sessoes', () => {
+  it('as rotas públicas são só POST /contas, POST /sessoes e POST /sessoes/google', () => {
     expect(ROTAS_PUBLICAS).toEqual([
       { metodo: 'POST', url: '/contas' },
       { metodo: 'POST', url: '/sessoes' },
+      { metodo: 'POST', url: '/sessoes/google' },
     ]);
   });
 });
@@ -319,6 +339,84 @@ describe('D2 — rate limit no cadastro e no login', () => {
     expect(log).toContain('muitas_requisicoes');
     expect(log).not.toContain(EMAIL);
     expect(log).not.toContain('senha-forte-123');
+  });
+});
+
+describe('CA106, CA107 — POST /sessoes/google na composição', () => {
+  const CORPO_GOOGLE = { idToken: 'id-token-qualquer', aceiteDosTermos: true };
+
+  it('CA106 — sem verificador do Google, a rota existe, é pública e responde 503 google_nao_configurado com retry-after: 300', async () => {
+    await montar({ rateLimit: false });
+
+    const resposta = await pedir('POST', '/sessoes/google', {
+      corpo: CORPO_GOOGLE,
+    });
+
+    expect(resposta.statusCode).toBe(503);
+    expect(resposta.json()).toEqual({ erro: 'google_nao_configurado' });
+    expect(resposta.headers['retry-after']).toBe('300');
+  });
+
+  it('CA107 — limite por IP com contador próprio: a 4ª do mesmo IP dá 429, e POST /sessoes e outro IP seguem livres', async () => {
+    await montar({ rateLimit: { max: 3, janelaMs: 60_000 } });
+
+    for (let i = 1; i <= 3; i++) {
+      const resposta = await pedir('POST', '/sessoes/google', {
+        corpo: CORPO_GOOGLE,
+      });
+      expect(resposta.statusCode).toBe(503);
+      expect(resposta.headers['x-ratelimit-remaining']).toBe(String(3 - i));
+    }
+    const bloqueada = await pedir('POST', '/sessoes/google', {
+      corpo: CORPO_GOOGLE,
+    });
+    expect(bloqueada.statusCode).toBe(429);
+    expect(bloqueada.json()).toEqual({ erro: 'muitas_requisicoes' });
+
+    expect(
+      (
+        await pedir('POST', '/sessoes/google', {
+          corpo: CORPO_GOOGLE,
+          ip: IP_B,
+        })
+      ).statusCode,
+    ).toBe(503);
+    expect(
+      (await pedir('POST', '/sessoes', { corpo: CORPO_VAZIO })).statusCode,
+    ).toBe(400);
+  });
+
+  it('CA107 — o padrão é o da D2 (10 por minuto) e o corpo inválido também conta', async () => {
+    await montar();
+
+    for (let i = 0; i < 10; i++) {
+      expect(
+        (await pedir('POST', '/sessoes/google', { corpo: CORPO_VAZIO }))
+          .statusCode,
+      ).toBe(400);
+    }
+    expect(
+      (await pedir('POST', '/sessoes/google', { corpo: CORPO_GOOGLE }))
+        .statusCode,
+    ).toBe(429);
+  });
+
+  it('CA107 — não passa pelo limite por e-mail+IP da senha (D31)', async () => {
+    await montar({
+      rateLimit: { max: 10_000, janelaMs: 60_000 },
+      limitePorEmailEIp: { max: 1, janelaMs: 60_000 },
+    });
+
+    for (let i = 0; i < 5; i++) {
+      expect(
+        (await pedir('POST', '/sessoes/google', { corpo: CORPO_GOOGLE }))
+          .statusCode,
+      ).toBe(503);
+    }
+    // A mesma configuração bloqueia a senha na 2ª tentativa do e-mail+IP.
+    const corpo = { email: EMAIL, senha: 'senha-errada-123', extra: true };
+    expect((await pedir('POST', '/sessoes', { corpo })).statusCode).toBe(400);
+    expect((await pedir('POST', '/sessoes', { corpo })).statusCode).toBe(429);
   });
 });
 

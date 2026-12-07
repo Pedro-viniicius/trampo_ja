@@ -4,6 +4,7 @@ import type {
   StatusDaCandidatura,
   StatusDoTrampo,
 } from '../api/tipos';
+import type { Dica } from '../textos/dicas';
 
 /** Estado de um bloco de dados, já traduzido: a tela só desenha, o contêiner decide. */
 export type Estado<T> =
@@ -23,6 +24,18 @@ export interface PerfilIncompleto {
 }
 
 export type TipoDeAnuncio = 'trampo' | 'servico';
+
+/** V2b (CA97): resumo de notas de uma conta; `media` de 1 a 5, `total` de avaliações recebidas. */
+export interface NotaParaExibir {
+  media: number;
+  total: number;
+}
+
+/** V2b: papel de quem é avaliado no trampo (define os destaques e os textos). */
+export type PapelDoAvaliado = 'freela' | 'contratante';
+
+/** V2: modo de navegação (freela ou contratante); igual ao `Modo` do estado. */
+export type ModoDoApp = 'freela' | 'contratante';
 
 /** Status aceito pelas telas. `encerrado` entra em `StatusDoTrampo` na etapa 5 (L2). */
 export type StatusDoTrampoParaExibir = StatusDoTrampo | 'encerrado';
@@ -70,6 +83,21 @@ export interface ItemParaExibir {
   cidade: string | null;
   valorFormatado: string;
   dataFormatada: string;
+  /**
+   * V2: prazo do trampo já formatado (ex.: "30/11/2026"). Só trampo.
+   * `string` = o prazo; `null` = o trampo não tem prazo ("Sem prazo
+   * definido"); `undefined` = desconhecido (a busca não devolve o prazo): o
+   * cartão não mostra a linha de prazo.
+   */
+  prazoFormatado?: string | null;
+  /**
+   * V2: nome de quem publicou, quando o contêiner o tiver (`null` = perfil
+   * indisponível). Na busca de serviços com `tipo` fixo, o item vira
+   * `CartaoDeFreelancer`; sem o campo, fica o cartão de anúncio.
+   */
+  autor?: string | null;
+  /** V2b (CA97): nota de quem publicou, quando o contêiner tiver o resumo. */
+  nota?: NotaParaExibir | null;
 }
 
 /** Opção de categoria: `id` vai para a API, `rotulo` para a tela. */
@@ -79,12 +107,40 @@ export interface OpcaoDeCategoria {
 }
 export type AbaDaBusca = 'trampos' | 'servicos';
 
-export interface PropsDaEntrada {
+/**
+ * Login com Google (spec login-google, CA99 e CA106): etapa do botão.
+ * `aguardando` = seletor de conta do Google aberto; `entrando` = a API respondendo.
+ */
+export type EtapaDoGoogle = 'ocioso' | 'aguardando' | 'entrando';
+
+/** Botão "Continuar com Google" nas telas públicas. Sem estas props, nada muda. */
+export interface PropsDoAcessoComGoogle {
+  /**
+   * Mostra o botão e o separador. Padrão `false` (oculto): sem configuração,
+   * no Expo Go ou sem o módulo nativo (CA106). Sem `onContinuarComGoogle`,
+   * o botão também fica oculto.
+   */
+  googleDisponivel?: boolean;
+  onContinuarComGoogle?: () => void;
+  /** Padrão `ocioso`. Fora de `ocioso`, o botão principal da tela fica inativo. */
+  etapaDoGoogle?: EtapaDoGoogle;
+  /**
+   * Padrão `false`. Com `true`, o foco do leitor de tela vai ao "Continuar com
+   * Google" ao montar (a tela voltou depois de cancelar a "Falta pouco!").
+   */
+  focarGoogleAoMontar?: boolean;
+}
+
+export interface PropsDaEntrada extends PropsDoAcessoComGoogle {
   onCriarConta: () => void;
   onJaTenhoConta: () => void;
   /** Links dos documentos legais (L1); sem o callback, o link não aparece. */
   onPolitica?: () => void;
   onTermos?: () => void;
+  /** Desabilita o botão do Google, com motivo. */
+  semConexao?: boolean;
+  /** Erro do Google já traduzido (ex.: `erros.email_com_senha`), em aviso acima do botão. */
+  erroGeral?: string;
 }
 
 export interface ErrosDeAcesso {
@@ -93,7 +149,7 @@ export interface ErrosDeAcesso {
   geral?: string;
 }
 
-export interface PropsDeEntrar {
+export interface PropsDeEntrar extends PropsDoAcessoComGoogle {
   email: string;
   senha: string;
   erros: ErrosDeAcesso;
@@ -106,7 +162,7 @@ export interface PropsDeEntrar {
   onVoltar?: () => void;
 }
 
-export interface PropsDeCadastro {
+export interface PropsDeCadastro extends PropsDoAcessoComGoogle {
   email: string;
   senha: string;
   erros: ErrosDeAcesso;
@@ -120,6 +176,43 @@ export interface PropsDeCadastro {
   onPolitica: () => void;
   onTermos: () => void;
   onVoltar?: () => void;
+  /**
+   * V2 (CA75): objetivo escolhido ("Quero contratar" = `contratante`, "Quero
+   * trampar" = `freela`); define só o modo inicial. Com `onEscolherObjetivo`,
+   * os cartões aparecem e "Criar conta" fica desabilitado até a escolha.
+   */
+  objetivo?: ModoDoApp | null;
+  onEscolherObjetivo?: (modo: ModoDoApp) => void;
+}
+
+/**
+ * Primeira entrada com Google (CA100, D79): confirmação de criação da conta,
+ * com o texto do aceite (D27). Cancelar não cria conta.
+ */
+export interface PropsDeConcluirCadastroComGoogle {
+  /** E-mail que o Google devolveu; sem ele, a frase fala só "sua conta do Google". */
+  email?: string | null;
+  /** Reenvio com `aceiteDosTermos: true` em andamento. */
+  criando: boolean;
+  /** Mensagem já traduzida, em aviso no topo. */
+  erro?: string;
+  semConexao?: boolean;
+  onCriarConta: () => void;
+  /** Voltar e "Cancelar": desiste sem criar a conta. */
+  onCancelar: () => void;
+  onTermos: () => void;
+  onPolitica: () => void;
+  /** Os cartões de objetivo do Cadastro (CA75); sem `onEscolherObjetivo`, não aparecem. */
+  objetivo?: ModoDoApp | null;
+  onEscolherObjetivo?: (modo: ModoDoApp) => void;
+}
+
+/** Contagem das candidaturas do freela para o destaque do Início (F1). */
+export interface ResumoDasCandidaturas {
+  /** Todas, em qualquer status. */
+  readonly total: number;
+  /** Só as pendentes. */
+  readonly emAnalise: number;
 }
 
 export interface PropsDoInicio {
@@ -127,16 +220,27 @@ export interface PropsDoInicio {
   nome?: string;
   perfilIncompleto: PerfilIncompleto | null;
   recentesTrampos: Estado<readonly ItemParaExibir[]>;
-  recentesServicos: Estado<readonly ItemParaExibir[]>;
+  /** Sem uso desde a D63 (o Início do freela não mostra serviços). */
+  recentesServicos?: Estado<readonly ItemParaExibir[]>;
   semConexao?: boolean;
   onBuscar: () => void;
   onVerTodos: (tipo: TipoDeAnuncio) => void;
   onAbrirItem: (item: ItemParaExibir) => void;
   onCompletarPerfil: () => void;
-  /** Atalhos da 2b: o botão só aparece se o callback for passado. */
+  /** Sem uso desde a D63: o Início do freela não tem atalhos de publicar. */
   onPublicarTrampo?: () => void;
+  /** Sem uso desde a D63. */
   onOfertarServico?: () => void;
   onMinhasCandidaturas?: () => void;
+  /**
+   * V2: as candidaturas da pessoa (mesma chave de cache de Meus trampos), para
+   * o destaque: "{n} em análise" com pendentes; "Nenhuma candidatura em
+   * análise" com candidaturas, mas nenhuma pendente; "Você ainda não se
+   * candidatou" só sem nenhuma (F1). Sem o resumo, o destaque mostra um convite.
+   */
+  candidaturas?: ResumoDasCandidaturas | null;
+  /** V2: cartão de Dicas & minicursos no fim do Início. */
+  onDicas?: () => void;
   /** L4: aviso de retorno (ex.: "Trampo excluído."). */
   toast?: string | null;
   onFecharToast?: () => void;
@@ -154,7 +258,15 @@ export interface PropsDaBusca {
   cidade: string | null;
   categorias: readonly OpcaoDeCategoria[];
   cidadesSugeridas?: readonly string[];
-  aba: AbaDaBusca;
+  /** Aba atual; ignorada quando `tipo` vem. */
+  aba?: AbaDaBusca;
+  /**
+   * V2 (CA84): busca de um tipo só, sem abas. `servicos` = aba Buscar do
+   * contratante ("Buscar freelancers"); `trampos` = busca do freela.
+   */
+  tipo?: AbaDaBusca;
+  /** V2: botão voltar no cabeçalho (busca de trampos do freela). */
+  onVoltar?: () => void;
   /** Na situação `ok`, `dados` são os itens já carregados; a contagem sai deles e de `temMais`. */
   estado: EstadoDaBusca;
   temMais: boolean;
@@ -173,7 +285,8 @@ export interface PropsDaBusca {
   onCarregarMais: () => void;
   onLimparFiltros: () => void;
   onAbrirItem: (item: ItemParaExibir) => void;
-  onTrocarAba: (aba: AbaDaBusca) => void;
+  /** Obrigatório sem `tipo` (é quem troca a aba). */
+  onTrocarAba?: (aba: AbaDaBusca) => void;
 }
 
 /** Trampo pronto para exibir: valor, prazo e categoria já formatados pelo contêiner. */
@@ -210,6 +323,8 @@ export interface PropsDoDetalheDoTrampo {
   /** Só para o autor (L2). */
   onMaisOpcoes?: () => void;
   folha?: PropsDaFolhaDeAcoes;
+  /** V2b (CA97): nota do autor, no cartão do autor; ausente ou sem avaliações, não aparece. */
+  notaDoAutor?: NotaParaExibir | null;
 }
 
 export interface PropsDoDetalheDoServico {
@@ -250,6 +365,58 @@ export interface PropsDoPerfil {
   onMeusServicos?: () => void;
   /** Atalho da L1 para "Conta e privacidade". */
   onContaEPrivacidade?: () => void;
+  /** V2 (CA75): cartão de modo ("Modo contratante"); só no próprio perfil. */
+  onTrocarModo?: () => void;
+  /** V2: linha "Dicas & minicursos". */
+  onDicas?: () => void;
+  /**
+   * V2 (CA83): números de `/candidaturas/minhas`; ausente ou `null`, os
+   * cartões de número não aparecem.
+   */
+  contagens?: ContagensDoPerfil | null;
+  /** V2b (CA97): nota recebida; sem avaliações, não aparece. */
+  nota?: NotaParaExibir | null;
+  /** V2b: abre a lista de avaliações; só aparece com `nota.total` maior que 0. */
+  onVerAvaliacoes?: () => void;
+  /**
+   * V2b (CA98): favoritar no perfil público (só com `proprio` falso). Ausente,
+   * o interruptor não aparece.
+   */
+  favorito?: FavoritoDoPerfil | null;
+}
+
+/** V2b (CA98): estado do favoritar de um perfil público. */
+export interface FavoritoDoPerfil {
+  ativo: boolean;
+  /** Pedido em andamento: o interruptor fica desabilitado. */
+  salvando?: boolean;
+  /** Mensagem já traduzida do último pedido que falhou. */
+  erro?: string;
+  onAlternar: (favoritar: boolean) => void;
+}
+
+/** V2: números do Perfil do freela. */
+export interface ContagensDoPerfil {
+  enviadas: number;
+  confirmadas: number;
+}
+
+/** V2 (quadro 18): Perfil da empresa, o Perfil do modo contratante. */
+export interface PropsDoPerfilDaEmpresa {
+  estado: Estado<PerfilParaExibir>;
+  perfilIncompleto?: PerfilIncompleto | null;
+  semConexao?: boolean;
+  /** Cartão "Modo freela". */
+  onTrocarModo: () => void;
+  /** "Editar perfil" e "Informações da empresa" (cidade e sobre ficam lá). */
+  onEditar: () => void;
+  onContaEPrivacidade: () => void;
+  /** Chamado depois da confirmação do diálogo "Sair da conta?". */
+  onSair: () => void;
+  /** V2b (CA97): nota recebida; sem avaliações, não aparece. */
+  nota?: NotaParaExibir | null;
+  /** V2b: linha "Avaliações recebidas"; sem ela, a linha não aparece. */
+  onVerAvaliacoes?: () => void;
 }
 
 export interface ValoresDoPerfil {
@@ -302,11 +469,6 @@ export type SituacaoDoRodape =
   /** `quantidade` null: "Ver candidaturas" sem número. */
   | { tipo: 'autor'; quantidade: number | null }
   | { tipo: 'candidatado'; status: StatusDaCandidatura };
-
-export interface PropsDaEscolhaDePublicacao {
-  onPublicarTrampo: () => void;
-  onOfertarServico: () => void;
-}
 
 export type CampoDoAnuncio =
   | 'titulo'
@@ -390,6 +552,8 @@ export interface FolhaDeCandidatura {
 
 export interface PropsDoRodapeDoTrampo {
   situacao: SituacaoDoRodape;
+  /** V2 (quadro 05): valor à esquerda do "Quero me candidatar". */
+  valorFormatado?: string;
   semConexao?: boolean;
   folha: FolhaDeCandidatura;
   onCandidatar: () => void;
@@ -415,6 +579,8 @@ export interface CandidaturaParaExibir {
   dataFormatada: string;
   status: StatusDaCandidatura;
   podeAceitar: boolean;
+  /** V2b (CA97): nota de quem se candidatou. */
+  nota?: NotaParaExibir | null;
 }
 
 export interface PropsDasCandidaturasRecebidas {
@@ -453,7 +619,25 @@ export interface MinhaCandidaturaParaExibir {
   status: StatusDaCandidatura;
   /** Mostra "Retirar candidatura" (só pendente) (L2). */
   podeRetirar?: boolean;
+  /**
+   * V2 (CA78): status do trampo, para o segmento. `aceita` com trampo
+   * `encerrado` cai em Encerrados; sem o campo, em Confirmados.
+   */
+  statusDoTrampo?: StatusDoTrampoParaExibir | null;
+  /** V2: nome de quem publicou (`GET /perfis/:id`, com cache). */
+  autor?: string | null;
+  /** V2: prazo do trampo, já formatado. */
+  prazoFormatado?: string | null;
+  /**
+   * V2b (CA96): nota que a conta deu a este trampo. `undefined` = não dá para
+   * avaliar (ou ainda não se sabe): nada aparece. `null` = pode avaliar e
+   * ainda não avaliou ("Avaliar"). Número = já avaliou ("Avaliado com N ★").
+   */
+  notaDada?: number | null;
 }
+
+/** V2 (CA78): segmentos de Meus trampos. */
+export type SegmentoDeMeusTrampos = 'analise' | 'confirmados' | 'encerrados';
 
 export interface PropsDasMinhasCandidaturas {
   lista: Estado<readonly MinhaCandidaturaParaExibir[]>;
@@ -470,12 +654,35 @@ export interface PropsDasMinhasCandidaturas {
   onFecharToast?: () => void;
   onAbrirTrampo: (trampoId: string) => void;
   onBuscarTrampos: () => void;
-  onVoltar: () => void;
+  /** Sem ela, não há voltar (aba Meus trampos). */
+  onVoltar?: () => void;
+  /**
+   * V2 (CA78): aba "Meus trampos" com os segmentos Em análise, Confirmados e
+   * Encerrados (título grande, sem voltar). Sem a prop, a lista é única.
+   */
+  segmentada?: boolean;
+  /** Segmento aberto ao montar (padrão: Em análise). */
+  segmentoInicial?: SegmentoDeMeusTrampos;
+  /** V2: "Mensagem" na candidatura aceita. */
+  onMensagem?: (item: MinhaCandidaturaParaExibir) => void;
+  /** V2b (CA96): "Avaliar" no item aceito e encerrado ainda não avaliado. */
+  onAvaliar?: (item: MinhaCandidaturaParaExibir) => void;
 }
 
 export type MeuAnuncioParaExibir = ItemParaExibir & {
   status: StatusDoTrampoParaExibir | 'ativo';
+  /** V2: candidaturas recebidas (selo "{n} interessados"); só trampo. */
+  interessados?: number;
+  /**
+   * V2b (CA96): nota que a conta deu ao profissional deste trampo. `undefined`
+   * = não dá para avaliar: nada aparece. `null` = pode avaliar e ainda não
+   * avaliou. Número = "Avaliado com N ★". Só na aba Encerradas.
+   */
+  notaDada?: number | null;
 };
+
+/** V2 (CA79): abas de Demandas, pelo `status` do trampo. */
+export type AbaDeDemandas = 'aberto' | 'em_andamento' | 'encerrado';
 
 export interface PropsDosMeusAnuncios {
   tipo: TipoDeAnuncio;
@@ -483,7 +690,18 @@ export interface PropsDosMeusAnuncios {
   semConexao?: boolean;
   onAbrirItem: (item: MeuAnuncioParaExibir) => void;
   onPublicar: () => void;
-  onVoltar: () => void;
+  /**
+   * D64 (quadro 14): botão "Ver candidatos ({n})" do cartão de demanda
+   * (aba Demandas, com `segmentada`). Sem o callback, o botão não aparece.
+   */
+  onVerCandidatos?: (item: MeuAnuncioParaExibir) => void;
+  /**
+   * D64: botão "Editar" do cartão de demanda sem interessados (`interessados`
+   * igual a 0). Sem o callback, o botão não aparece.
+   */
+  onEditar?: (item: MeuAnuncioParaExibir) => void;
+  /** Sem ela, não há voltar (aba Demandas, com `segmentada`). */
+  onVoltar?: () => void;
   /** L2: folha "Mais opções" do item aberto, toast de resultado. */
   folha?: PropsDaFolhaDeAcoes;
   onMaisOpcoes?: (item: MeuAnuncioParaExibir) => void;
@@ -495,6 +713,15 @@ export interface PropsDosMeusAnuncios {
     erro?: string;
     onCarregarMais: () => void;
   };
+  /**
+   * V2 (CA79): aba "Demandas" (só `tipo` trampo): título grande com "+"
+   * (`onPublicar`) e as abas Abertas, Em andamento e Encerradas, que filtram
+   * as páginas já carregadas. Sem a prop, a lista é única.
+   */
+  segmentada?: boolean;
+  abaInicial?: AbaDeDemandas;
+  /** V2b (CA96): "Avaliar profissional" no cartão encerrado ainda não avaliado. */
+  onAvaliar?: (item: MeuAnuncioParaExibir) => void;
 }
 
 // ---- Entrega 2c: conversas ----
@@ -512,6 +739,8 @@ export interface PropsDaListaDeConversas {
   lista: Estado<readonly ConversaParaExibir[]>;
   semConexao?: boolean;
   onAbrir: (id: string) => void;
+  /** V2: escolhe o subtítulo ("com seus contratantes" / "com os profissionais"). */
+  modo?: ModoDoApp;
 }
 
 export type SituacaoDaMensagem = 'enviada' | 'enviando' | 'falhou';
@@ -524,6 +753,21 @@ export interface MensagemParaExibir {
   /** `null` enquanto não há hora confirmada. */
   horaFormatada: string | null;
   situacao: SituacaoDaMensagem;
+  /**
+   * Dia da mensagem no fuso do aparelho ("Hoje", "Ontem" ou `dd/mm/aaaa`). A
+   * tela põe o separador de dia antes da primeira mensagem e sempre que ele
+   * muda entre duas seguidas. Sem o campo (ou `null`), nenhum separador.
+   */
+  diaFormatado?: string | null;
+}
+
+/** Faixa de contexto do chat: título do trampo, selo da candidatura e valor; o toque abre o trampo. */
+export interface FaixaDaConversa {
+  titulo: string;
+  statusDaCandidatura: StatusDaCandidatura;
+  /** Ex.: "R$ 120,00". */
+  valorFormatado: string;
+  onAbrir: () => void;
 }
 
 export interface PropsDaConversa {
@@ -543,6 +787,12 @@ export interface PropsDaConversa {
   atualizacaoFalhando?: boolean;
   /** Texto já traduzido de falha ao enviar (ex.: limite de ações, 429); aparece acima do campo. */
   avisoDoEnvio?: string;
+  /** V2: título do trampo da conversa, abaixo do nome ("Sobre: {título}"). */
+  contexto?: string | null;
+  /** V2: chips de resposta rápida (só freela com candidatura confirmada); preenchem o campo. */
+  comRespostasRapidas?: boolean;
+  /** V2 (quadro 09): card compacto do trampo da conversa, abaixo do cabeçalho. Sem a prop, não aparece. */
+  faixa?: FaixaDaConversa | null;
   onMudarRascunho: (texto: string) => void;
   onEnviar: () => void;
   onTentarDeNovo: (chave: string) => void;
@@ -590,7 +840,29 @@ export interface PropsDeContaEPrivacidade {
   semConexao?: boolean;
 }
 
-export interface PropsDeExcluirConta {
+/** Método de acesso da conta (D80): cada conta tem um só. */
+export type MetodoDeAcesso = 'senha' | 'google';
+
+/**
+ * Reautenticação em Excluir e Exportar (CA103). Com `metodo: 'google'`, o campo
+ * de senha dá lugar ao bloco "Confirmar com Google" e `senha`, `onMudarSenha`
+ * e `erroDaSenha` são ignorados. Sem estas props, a tela fica como hoje.
+ */
+export interface PropsDaReautenticacao {
+  /** Padrão `senha`. */
+  metodo?: MetodoDeAcesso;
+  /** Padrão `false`: com `metodo: 'google'`, mostra que a confirmação está indisponível (CA106). */
+  googleDisponivel?: boolean;
+  /** Padrão `pendente`. O botão principal só habilita em `confirmado`. */
+  confirmacaoGoogle?: 'pendente' | 'aguardando' | 'confirmado';
+  /** E-mail mostrado em "Confirmado com Google: {email}". */
+  emailDoGoogle?: string | null;
+  /** Erro já traduzido (ex.: `erros.google_nao_confere`), abaixo do botão do Google. */
+  erroDoGoogle?: string;
+  onConfirmarComGoogle?: () => void;
+}
+
+export interface PropsDeExcluirConta extends PropsDaReautenticacao {
   senha: string;
   onMudarSenha: (texto: string) => void;
   excluindo: boolean;
@@ -605,7 +877,7 @@ export interface PropsDeExcluirConta {
   onCancelar: () => void;
 }
 
-export interface PropsDeExportarDados {
+export interface PropsDeExportarDados extends PropsDaReautenticacao {
   situacao: 'inicial' | 'gerando' | 'gerado';
   senha: string;
   onMudarSenha: (texto: string) => void;
@@ -615,5 +887,165 @@ export interface PropsDeExportarDados {
   erroDaSenha?: string;
   semConexao?: boolean;
   onGerar: () => void;
+  onVoltar: () => void;
+}
+
+// ---- V2a: telas novas ----
+
+/** Resumo da candidatura (do cache); `null` = só o título e os passos. */
+export interface ResumoDaCandidaturaEnviada {
+  titulo: string;
+  /** Nome de quem publicou; `null` = sem nome no cache. */
+  autor: string | null;
+  prazoFormatado: string | null;
+  /** Valor proposto ou do trampo, já formatado. */
+  valorFormatado: string | null;
+}
+
+/** V2 (quadro 06; CA80). */
+export interface PropsDaCandidaturaEnviada {
+  resumo: ResumoDaCandidaturaEnviada | null;
+  onVerMeusTrampos: () => void;
+  onBuscarMais: () => void;
+  /** Volta ao detalhe do trampo (o voltar do sistema faz o mesmo). */
+  onVoltar?: () => void;
+}
+
+/** Conteúdo de Dicas: o formato de `textos/dicas.ts`. */
+export type DicaParaExibir = Dica;
+
+/** V2 (quadro 11; CA81): lista local, sem rede. */
+export interface PropsDasDicas {
+  /** Padrão: `DICAS` de `textos/dicas.ts`. */
+  conteudos?: readonly DicaParaExibir[];
+  onAbrir: (id: string) => void;
+  onVoltar: () => void;
+}
+
+/** V2 (CA81): leitura; `dica` nula = conteúdo não encontrado. */
+export interface PropsDaLeituraDeDica {
+  dica: DicaParaExibir | null;
+  onVoltar: () => void;
+}
+
+/** Demanda aberta no Início do contratante (CA82). */
+export interface DemandaParaExibir {
+  id: string;
+  titulo: string;
+  prazoFormatado: string | null;
+  /** `candidaturasRecebidas` do trampo. */
+  interessados: number;
+}
+
+/** V2 (quadro 12; CA82). */
+export interface PropsDoInicioDoContratante {
+  /** Nome da empresa; sem ele, a saudação é "Olá!". */
+  nome?: string;
+  perfilIncompleto?: PerfilIncompleto | null;
+  /** Trampos `aberto` de `/trampos/meus`; a tela mostra até 3. */
+  demandas: Estado<readonly DemandaParaExibir[]>;
+  /**
+   * Se a conta tem alguma demanda (de qualquer status). `true` com a lista
+   * vazia = "Nenhuma demanda aberta"; `false` ou ausente = "Você ainda não
+   * publicou demandas".
+   */
+  temDemandas?: boolean;
+  semConexao?: boolean;
+  onNovaDemanda: () => void;
+  onVerDemandas: () => void;
+  onVerCandidatos: (id: string) => void;
+  onCompletarPerfil?: () => void;
+  toast?: string | null;
+  onFecharToast?: () => void;
+  /**
+   * V2b (CA98): equipe favorita. A seção só aparece na situação `ok` com pelo
+   * menos uma pessoa; nos demais casos some, sem estado vazio.
+   */
+  equipe?: Estado<readonly FavoritoParaExibir[]>;
+  /** "Ver perfil" do cartão da equipe; sem ele, o botão não aparece. */
+  onVerPerfilDaEquipe?: (contaId: string) => void;
+  /** "Recontratar" do cartão da equipe; sem ele, o botão não aparece. */
+  onRecontratar?: (contaId: string) => void;
+}
+
+/** V2b (CA98): pessoa da equipe favorita. */
+export interface FavoritoParaExibir {
+  contaId: string;
+  nome: string;
+  /** Título do serviço mais recente, quando houver. */
+  servico?: string | null;
+  nota?: NotaParaExibir | null;
+}
+
+// ---- V2b: avaliações ----
+
+/** Quem é avaliado e o trampo em questão (já formatados). */
+export interface AlvoDaAvaliacao {
+  /** `null`: perfil indisponível. */
+  nome: string | null;
+  titulo: string;
+  dataFormatada: string;
+}
+
+/**
+ * V2b (CA96, quadro 17): tela Avaliar, controlada por props. `papel` é o
+ * papel de quem é avaliado: `freela` ("Avaliar profissional", com o
+ * interruptor "Favoritar") ou `contratante` ("Avaliar contratante").
+ */
+export interface PropsDaAvaliar {
+  papel: PapelDoAvaliado;
+  alvo: Estado<AlvoDaAvaliacao>;
+  /** 0 = sem nota. */
+  nota: number;
+  /** Códigos da API, da lista do papel. */
+  destaques: readonly string[];
+  comentario: string;
+  /** O interruptor só aparece com `papel` freela e este valor. */
+  favoritar?: boolean;
+  /** Envio em andamento: o botão vira "Enviando…" e não aceita novo toque. */
+  enviando?: boolean;
+  /** Erro geral já traduzido, num `Aviso`. */
+  erro?: string;
+  /** 409 `avaliacao_ja_feita`: troca o formulário por "Você já avaliou este trampo". */
+  jaAvaliado?: boolean;
+  /**
+   * Trampo encerrado do autor sem candidatura aceita: troca o formulário por
+   * "Esta demanda foi encerrada sem profissional contratado." (R1).
+   */
+  semProfissional?: boolean;
+  semConexao?: boolean;
+  onMudarNota: (nota: number) => void;
+  onAlternarDestaque: (codigo: string) => void;
+  onMudarComentario: (texto: string) => void;
+  /** Sem ele, o interruptor "Favoritar" não aparece. */
+  onMudarFavoritar?: (valor: boolean) => void;
+  onEnviar: () => void;
+  onVoltar: () => void;
+}
+
+/** V2b: avaliação recebida, para a lista. */
+export interface AvaliacaoParaExibir {
+  id: string;
+  /** `null`: perfil indisponível. */
+  autor: string | null;
+  nota: number;
+  papelDoAvaliado: PapelDoAvaliado;
+  /** Códigos da API. */
+  destaques: readonly string[];
+  comentario: string | null;
+  dataFormatada: string;
+}
+
+export interface PropsDaListaDeAvaliacoes {
+  /** Nome de quem recebeu, para o título falado; opcional. */
+  nome?: string | null;
+  resumo?: NotaParaExibir | null;
+  lista: Estado<readonly AvaliacaoParaExibir[]>;
+  semConexao?: boolean;
+  carregarMais?: {
+    carregando: boolean;
+    erro?: string;
+    onCarregarMais: () => void;
+  };
   onVoltar: () => void;
 }

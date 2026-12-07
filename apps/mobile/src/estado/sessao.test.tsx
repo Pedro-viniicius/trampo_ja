@@ -1029,6 +1029,148 @@ describe('SessaoProvider: impressão da conta (CA50)', () => {
   });
 });
 
+describe('SessaoProvider: método da sessão (D80, CA103)', () => {
+  it('sem sessão, o método é senha', async () => {
+    const { result } = await montar();
+    expect(result.current.sessao.metodo()).toBe('senha');
+  });
+
+  it('entrar com google grava o método junto do token e da impressão', async () => {
+    const armazenamento = criarArmazenamentoEmMemoria();
+    const { result } = await montar({ armazenamento });
+
+    await act(() => result.current.sessao.entrar(TOKEN, EMAIL, 'google'));
+
+    expect(result.current.sessao.metodo()).toBe('google');
+    expect(armazenamento.atual()).toBe(TOKEN);
+    expect(armazenamento.contaAtual()).toBe(IMPRESSAO);
+    expect(armazenamento.metodoAtual()).toBe('google');
+  });
+
+  it('entrar com senha (ou sem método) grava senha ou nada, e o método vale senha', async () => {
+    const armazenamento = criarArmazenamentoEmMemoria(
+      TOKEN,
+      IMPRESSAO,
+      'google',
+    );
+    const { result } = await montar({ armazenamento });
+    expect(result.current.sessao.metodo()).toBe('google');
+
+    await act(() => result.current.sessao.entrar(NOVO_TOKEN, EMAIL, 'senha'));
+    expect(result.current.sessao.metodo()).toBe('senha');
+    expect(armazenamento.metodoAtual()).toBe('senha');
+
+    await act(() => result.current.sessao.entrar(TOKEN, EMAIL, 'google'));
+    await act(() => result.current.sessao.entrar(NOVO_TOKEN, EMAIL));
+    expect(result.current.sessao.metodo()).toBe('senha');
+    expect(armazenamento.metodoAtual()).toBeNull();
+  });
+
+  it('método inválido vindo de fora não é gravado e vale senha', async () => {
+    const armazenamento = criarArmazenamentoEmMemoria();
+    const { result } = await montar({ armazenamento });
+
+    await act(() =>
+      result.current.sessao.entrar(
+        TOKEN,
+        EMAIL,
+        'apple' as unknown as 'google',
+      ),
+    );
+
+    expect(result.current.sessao.metodo()).toBe('senha');
+    expect(armazenamento.metodoAtual()).toBeNull();
+  });
+
+  it('a sessão restaurada lê o método da porta', async () => {
+    const { result } = await montar({
+      armazenamento: criarArmazenamentoEmMemoria(TOKEN, IMPRESSAO, 'google'),
+    });
+    expect(result.current.sessao.status).toBe('autenticado');
+    expect(result.current.sessao.metodo()).toBe('google');
+  });
+
+  type LerMetodo = ArmazenamentoDeToken['lerMetodo'];
+  it.each<[string, LerMetodo]>([
+    ['sem lerMetodo', undefined],
+    [
+      'lerMetodo que falha',
+      async () => {
+        throw new Error('keychain ilegível');
+      },
+    ],
+    ['lerMetodo com valor desconhecido', async () => 'apple' as 'google'],
+    ['lerMetodo sem método', async () => null],
+  ])(
+    'sessão restaurada %s: segue autenticada com senha',
+    async (_caso, lerMetodo) => {
+      const base = criarArmazenamentoEmMemoria(TOKEN, IMPRESSAO);
+      const armazenamento: ArmazenamentoDeToken = {
+        ler: base.ler,
+        lerConta: base.lerConta,
+        gravar: base.gravar,
+        apagar: base.apagar,
+        ...(lerMetodo !== undefined && { lerMetodo }),
+      };
+      const { result } = await montar({ armazenamento });
+
+      expect(result.current.sessao.status).toBe('autenticado');
+      expect(result.current.sessao.metodo()).toBe('senha');
+    },
+  );
+
+  it('sair, expirar e encerrarPorExclusao esquecem o método (e o apagam da porta)', async () => {
+    const armazenamento = criarArmazenamentoEmMemoria();
+    const { result } = await montar({ armazenamento });
+
+    for (const encerrar of [
+      () => result.current.sessao.sair(),
+      () => result.current.sessao.expirar('/perfil'),
+      () => result.current.sessao.encerrarPorExclusao(),
+    ]) {
+      await act(() => result.current.sessao.entrar(TOKEN, EMAIL, 'google'));
+      expect(result.current.sessao.metodo()).toBe('google');
+      await act(encerrar);
+      expect(result.current.sessao.metodo()).toBe('senha');
+      expect(armazenamento.metodoAtual()).toBeNull();
+    }
+  });
+
+  it('o 401 vindo do cliente também esquece o método', async () => {
+    const { result, fetch } = await montar({
+      armazenamento: criarArmazenamentoEmMemoria(TOKEN, IMPRESSAO, 'google'),
+    });
+    fetch.responder('GET /perfis/eu', { status: 401 });
+
+    await act(async () => {
+      await result.current.cliente.get('/perfis/eu').catch(() => undefined);
+    });
+
+    expect(result.current.sessao.status).toBe('anonimo');
+    expect(result.current.sessao.metodo()).toBe('senha');
+  });
+
+  it('falha ao gravar mantém o método anterior e a sessão anônima', async () => {
+    const armazenamento: ArmazenamentoDeToken = {
+      ler: async () => null,
+      gravar: async () => {
+        throw new Error('keychain cheio');
+      },
+      apagar: async () => undefined,
+    };
+    const { result } = await montar({ armazenamento });
+
+    await act(async () => {
+      await result.current.sessao
+        .entrar(TOKEN, EMAIL, 'google')
+        .catch(() => undefined);
+    });
+
+    expect(result.current.sessao.status).toBe('anonimo');
+    expect(result.current.sessao.metodo()).toBe('senha');
+  });
+});
+
 describe('SessaoProvider: o token não vaza (CA15)', () => {
   it('o estado exposto por useSessao() não contém o token', async () => {
     const provedores = await montar({

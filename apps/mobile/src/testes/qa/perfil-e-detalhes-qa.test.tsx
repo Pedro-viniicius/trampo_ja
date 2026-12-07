@@ -606,7 +606,11 @@ describe('Detalhes: conteúdo e estados', () => {
     expect(
       await screen.findByText(textos.detalheTrampo.semPrazo),
     ).toBeOnTheScreen();
-    expect(screen.getByText('R$ 1.500,00')).toBeOnTheScreen();
+    // Quadro 05: o valor no ladrilho e de novo no rodapé, ao lado do botão.
+    await screen.findByRole('button', {
+      name: textos.detalheTrampo.candidatar,
+    });
+    expect(screen.getAllByText('R$ 1.500,00')).toHaveLength(2);
     expect(screen.getByText('Reformas e reparos')).toBeOnTheScreen();
   });
 
@@ -671,7 +675,11 @@ describe('Detalhes e perfil: valores e navegação de volta', () => {
       .responder('GET /perfis/c1', { corpo: AUTOR });
     await abrirApp('/trampos/t1', { fetch });
 
-    expect(await screen.findByText(texto)).toBeOnTheScreen();
+    // O mesmo texto no ladrilho Valor e no rodapé (quadro 05).
+    await screen.findByRole('button', {
+      name: textos.detalheTrampo.candidatar,
+    });
+    expect(screen.getAllByText(texto)).toHaveLength(2);
   });
 
   it.each([
@@ -715,6 +723,7 @@ describe('Texto de interface nunca mostra erro cru nem código (CA2, CA7)', () =
   const ROTAS = [
     '/',
     '/buscar',
+    '/buscar-trampos',
     '/perfil',
     '/perfil/editar',
     '/perfis/c1',
@@ -742,9 +751,16 @@ describe('Texto de interface nunca mostra erro cru nem código (CA2, CA7)', () =
         fetch.responder(`GET ${alvo}`, resposta);
       }
       await abrirApp(rota, { fetch });
-      if (rota === '/buscar') {
+      // CA84: `/buscar` (contratante) busca serviços; o freela busca
+      // trampos em `/buscar-trampos`. Cada um tem o seu rótulo de campo.
+      const camposDaBusca: Readonly<Record<string, string>> = {
+        '/buscar': textos.buscarFreelancers.campo,
+        '/buscar-trampos': textos.buscar.campoTrampos,
+      };
+      const campoDaBusca = camposDaBusca[rota];
+      if (campoDaBusca !== undefined) {
         await fireEvent(
-          await screen.findByLabelText(textos.buscar.campo),
+          await screen.findByLabelText(campoDaBusca),
           'submitEditing',
         );
       }

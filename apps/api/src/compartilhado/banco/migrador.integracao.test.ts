@@ -1,7 +1,7 @@
 import { type Kysely, sql } from 'kysely';
 import type { Migration, MigrationProvider } from 'kysely/migration';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { bancoDeTeste } from '../../../test/banco-teste.js';
+import { bancoDeTeste, truncarTabelas } from '../../../test/banco-teste.js';
 import {
   ErroDeMigracao,
   ErroTabelaNaoVazia,
@@ -131,5 +131,55 @@ describe('migrador', () => {
     expect(String(erro)).not.toContain('maria');
     expect(JSON.stringify(erro)).not.toContain('maria');
     expect((erro as Error).cause).toBeUndefined();
+  });
+});
+
+describe('migrações reais: down da 0010 com conta Google', () => {
+  // Tabelas de `contas` ligadas por FK, limpas antes e depois.
+  const TABELAS = [
+    'identidades_externas',
+    'tentativas_de_entrada',
+    'sessoes',
+    'contas',
+  ];
+  const SUB = '109876543210987654321';
+  const EMAIL = 'maria.google@exemplo.com';
+
+  beforeEach(async () => {
+    await truncarTabelas(TABELAS);
+  });
+
+  afterAll(async () => {
+    await truncarTabelas(TABELAS);
+  });
+
+  async function versaoAtual(): Promise<string | undefined> {
+    const { rows } = await sql<{ nome: string }>`
+      select name as nome from kysely_migration
+      order by name desc limit 1`.execute(bancoDeTeste());
+    return rows[0]?.nome;
+  }
+
+  it('reverterUma aborta com o código MIGRACAO_0010_COM_DADOS (o que o migrar mostra), sem o sub nem o e-mail, e a 0010 continua aplicada', async () => {
+    const contaId = '0b0e8c1e-4a8f-4e4c-9a55-1f5f0d6d2b11';
+    await sql`insert into contas (id, email, senha_hash, criada_em)
+      values (${contaId}, ${EMAIL}, null, now())`.execute(bancoDeTeste());
+    await sql`insert into identidades_externas (conta_id, provedor, sub, criada_em)
+      values (${contaId}, 'google', ${SUB}, now())`.execute(bancoDeTeste());
+    expect(await versaoAtual()).toBe('0010_identidades_externas');
+
+    const erro = await reverterUma(bancoDeTeste()).catch((e: unknown) => e);
+
+    expect(erro).toBeInstanceOf(ErroDeMigracao);
+    expect((erro as ErroDeMigracao).migracao).toBe('0010_identidades_externas');
+    expect((erro as ErroDeMigracao).codigo).toBe('MIGRACAO_0010_COM_DADOS');
+    expect(String(erro)).not.toContain(SUB);
+    expect(String(erro)).not.toContain(EMAIL);
+    expect(await versaoAtual()).toBe('0010_identidades_externas');
+    const { rows } = await sql<{ n: number }>`
+      select count(*)::int as n from identidades_externas`.execute(
+      bancoDeTeste(),
+    );
+    expect(rows[0]?.n).toBe(1);
   });
 });

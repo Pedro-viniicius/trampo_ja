@@ -18,17 +18,22 @@ import {
   type ContaId,
   type DadosDaConta,
   ErroDeEmailDuplicado,
+  ErroDeIdentidadeDuplicada,
+  ErroDeTokenGoogle,
   type ExportacaoV1,
   FORMATO_DA_EXPORTACAO,
   type GeradorDeToken,
   geradorDeTokenPadrao,
   type HasherDeSenha,
+  type IdentidadeExternaDaConta,
+  type IdentidadeGoogle,
   type PartesExportadas,
   type RepositorioDeContas,
   type RepositorioDeContasExcluidas,
   type RepositorioDeSessoes,
   type RepositorioDeTentativasDeEntrada,
   type SessaoDaConta,
+  type VerificadorDeTokenGoogle,
 } from '../dominio/portas.js';
 import {
   EsperaCancelada,
@@ -83,6 +88,24 @@ export const TETO_DA_EXPORTACAO_BYTES = 10 * 1024 * 1024;
  */
 export const BYTES_POR_SESSAO_NA_MEDIDA = 128;
 export const BYTES_DA_CONTA_NA_MEDIDA = 1024;
+/**
+ * Cada identidade externa sai com provedor, `sub` (até 255) e data ISO:
+ * 512 bytes cobrem com folga.
+ */
+export const BYTES_POR_IDENTIDADE_NA_MEDIDA = 512;
+
+/**
+ * Login com Google (ADR-012). O ID token vale por cerca de 1 h; acima de 4096
+ * caracteres ele é recusado sem chegar ao verificador (DoS pelo parse e pelo
+ * JWKS). Na reautenticação (exclusão e exportação, CA103) ele precisa ter
+ * sido emitido há no máximo `IDADE_MAXIMA_DA_REAUTENTICACAO_S`.
+ */
+export const TAMANHO_MAXIMO_DO_ID_TOKEN = 4096;
+export const IDADE_MAXIMA_DA_REAUTENTICACAO_S = 600;
+/** `retry-after` do 503 `google_indisponivel` (as chaves do Google não vieram). */
+export const TENTAR_GOOGLE_DE_NOVO_EM_S = 10;
+/** `retry-after` do 503 `google_nao_configurado` (sem `GOOGLE_CLIENT_IDS`). */
+export const TENTAR_GOOGLE_NAO_CONFIGURADO_EM_S = 300;
 
 /**
  * Limpeza periódica (D40, ADR-007). Sessões expiradas saem em lotes de
@@ -132,6 +155,27 @@ export interface SessaoAberta {
   readonly token: string;
 }
 
+/** Corpo de `POST /sessoes/google`; o formato é checado aqui. */
+export interface PedidoDeEntradaComGoogle {
+  readonly idToken?: unknown;
+  /** Só `true` cria a conta na primeira entrada (CA100). */
+  readonly aceiteDosTermos?: unknown;
+}
+
+export interface EntradaComGoogle extends SessaoAberta {
+  /** `true` quando a conta foi criada agora (201); `false`, já existia (200). */
+  readonly criada: boolean;
+}
+
+/**
+ * Confirmação de identidade da exclusão e da exportação (CA103): a senha da
+ * conta ou um ID token novo do Google da mesma conta, um dos dois.
+ */
+export interface ConfirmacaoDeIdentidade {
+  readonly senha?: unknown;
+  readonly idTokenGoogle?: unknown;
+}
+
 export interface OpcoesDaExportacao {
   /**
    * Transforma a exportação no texto da resposta. Roda dentro da vaga da
@@ -173,6 +217,12 @@ export interface DependenciasDeContas {
    * `EXPORTACOES_SIMULTANEAS` vagas. Injetável em teste.
    */
   readonly semaforoDaExportacao?: Semaforo;
+  /**
+   * Verificador do ID token do Google (ADR-012). Ausente (sem
+   * `GOOGLE_CLIENT_IDS`), o login e a confirmação com Google respondem 503
+   * `google_nao_configurado` e o resto não muda (CA106).
+   */
+  readonly verificadorGoogle?: VerificadorDeTokenGoogle;
 }
 
 /**
@@ -199,19 +249,43 @@ export interface CasosDeUsoDeContas {
    * senha certa. E-mail inexistente não grava contador.
    */
   entrar(credenciais: Credenciais, sinal?: AbortSignal): Promise<SessaoAberta>;
+  /**
+   * Entra (ou cria a conta) com o ID token do Google (CA99–CA102, CA108):
+   * - sem verificador: `ErroIndisponivel('google_nao_configurado')`;
+   * - token recusado pelo verificador ou com e-mail fora do formato:
+   *   `ErroDeRegra('token_google_invalido')` (a rota responde 401); chaves
+   *   do Google indisponíveis: `ErroIndisponivel('google_indisponivel')`;
+   * - `email_verified` diferente de `true`: `ErroProibido('email_nao_verificado')`;
+   * - `sub` já vinculado: abre a sessão da conta (`criada: false`);
+   * - e-mail já usado por outra conta: `ErroDeRegra('email_em_uso')`, sem
+   *   vincular nada (D78);
+   * - sem `aceiteDosTermos: true`: `ErroDeRegra('aceite_obrigatorio')`, sem
+   *   criar nada;
+   * - senão cria a conta sem senha, a identidade e a sessão numa transação
+   *   (`criada: true`). Na corrida com outra primeira entrada do mesmo `sub`,
+   *   abre a sessão da conta que a outra criou.
+   * Não conta no teto de entrada por conta (D31), que protege a senha.
+   */
+  entrarComGoogle(pedido: PedidoDeEntradaComGoogle): Promise<EntradaComGoogle>;
   /** Encerra a sessão do token. Idempotente. */
   sair(token: string): Promise<void>;
   /** Conta dona do token, ou `null` se ausente, desconhecido ou expirado. */
   validarSessao(token: string): Promise<ContaId | null>;
   /**
    * Exclui a conta e todos os dados dela na hora (D25, CA17); as sessões de
-   * todos os aparelhos caem junto. Senha errada, ausente ou acima do teto:
-   * `ErroProibido('senha_incorreta')`, sem tocar em nada. Conta inexistente:
-   * `ErroNaoEncontrado`.
+   * todos os aparelhos caem junto. A identidade é confirmada pela senha ou
+   * pelo ID token do Google (CA103), nunca pelos dois:
+   * - senha errada, ausente, acima do teto, numa conta sem senha ou junto
+   *   com o token: `ErroProibido('senha_incorreta')`;
+   * - token Google inválido, com mais de 10 min ou de outro `sub` (ou conta
+   *   sem Google): `ErroProibido('google_nao_confere')`, nunca 401;
+   * - sem verificador ou sem as chaves do Google: `ErroIndisponivel`
+   *   (`google_nao_configurado` ou `google_indisponivel`).
+   * Em toda recusa, nada é tocado. Conta inexistente: `ErroNaoEncontrado`.
    */
   excluirConta(
     contaId: ContaId,
-    senha: unknown,
+    confirmacao: ConfirmacaoDeIdentidade,
     sinal?: AbortSignal,
   ): Promise<void>;
   /**
@@ -224,7 +298,7 @@ export interface CasosDeUsoDeContas {
    */
   exportarDados(
     contaId: ContaId,
-    senha: unknown,
+    confirmacao: ConfirmacaoDeIdentidade,
     opcoes: OpcoesDaExportacao,
   ): Promise<string>;
   /**
@@ -261,6 +335,33 @@ function credenciaisInvalidas(): ErroDeRegra {
 /** 403, e não 401: o app trataria 401 como sessão expirada. */
 function senhaIncorreta(): ErroProibido {
   return new ErroProibido('senha_incorreta');
+}
+
+/** 403, e não 401, pelo mesmo motivo de `senhaIncorreta` (CA103). */
+function googleNaoConfere(): ErroProibido {
+  return new ErroProibido('google_nao_confere');
+}
+
+function googleNaoConfigurado(): ErroIndisponivel {
+  return new ErroIndisponivel(
+    'google_nao_configurado',
+    TENTAR_GOOGLE_NAO_CONFIGURADO_EM_S,
+  );
+}
+
+function googleIndisponivel(): ErroIndisponivel {
+  return new ErroIndisponivel(
+    'google_indisponivel',
+    TENTAR_GOOGLE_DE_NOVO_EM_S,
+  );
+}
+
+function idTokenAceitavel(idToken: unknown): idToken is string {
+  return (
+    typeof idToken === 'string' &&
+    idToken !== '' &&
+    idToken.length <= TAMANHO_MAXIMO_DO_ID_TOKEN
+  );
 }
 
 /**
@@ -326,6 +427,7 @@ export function criarCasosDeUsoDeContas(
     geradorDeToken = geradorDeTokenPadrao,
     dadosDaConta,
     semaforoDaExportacao = semaforoDaExportacaoDoProcesso,
+    verificadorGoogle,
   } = dependencias;
   validarTeto(tetoDeTentativas);
 
@@ -481,6 +583,131 @@ export function criarCasosDeUsoDeContas(
     return abrirSessao(conta.id);
   }
 
+  /**
+   * Verifica o ID token com o verificador ligado. A recusa por token vira
+   * `recusa()`; a falta das chaves do Google, 503 `google_indisponivel`.
+   * Outro erro sobe como está.
+   */
+  async function verificarGoogle(
+    idToken: unknown,
+    recusa: () => Error,
+    opcoes?: { readonly idadeMaximaS?: number },
+  ): Promise<IdentidadeGoogle> {
+    if (verificadorGoogle === undefined) {
+      throw googleNaoConfigurado();
+    }
+    if (!idTokenAceitavel(idToken)) {
+      throw recusa();
+    }
+    try {
+      return await verificadorGoogle.verificar(idToken, opcoes);
+    } catch (erro) {
+      if (erro instanceof ErroDeTokenGoogle) {
+        throw erro.motivo === 'indisponivel' ? googleIndisponivel() : recusa();
+      }
+      throw erro;
+    }
+  }
+
+  /**
+   * Abre a sessão da conta achada pelo `sub`. Se a conta foi excluída entre
+   * a busca e a sessão, a gravação falha (no Postgres, a FK de `sessoes`,
+   * 23503): a busca é refeita e, sem a identidade, a resposta é a do token
+   * sem conta, 401 `token_google_invalido` (R4), como a `entrar` com senha
+   * trata a conta que some no `contarTentativa`. Outro erro sobe como veio.
+   */
+  async function abrirSessaoDoGoogle(
+    contaId: ContaId,
+    sub: string,
+  ): Promise<SessaoAberta> {
+    try {
+      return await abrirSessao(contaId);
+    } catch (erro) {
+      // Se a nova busca também falhar (banco fora), sobe o erro original.
+      const atual = await contas
+        .buscarPorIdentidade('google', sub)
+        .catch(() => undefined);
+      if (atual === null || (atual !== undefined && atual.id !== contaId)) {
+        throw new ErroDeRegra('token_google_invalido');
+      }
+      throw erro;
+    }
+  }
+
+  async function entrarComGoogle({
+    idToken,
+    aceiteDosTermos,
+  }: PedidoDeEntradaComGoogle): Promise<EntradaComGoogle> {
+    const identidade = await verificarGoogle(
+      idToken,
+      () => new ErroDeRegra('token_google_invalido'),
+    );
+    if (!identidade.emailVerificado) {
+      throw new ErroProibido('email_nao_verificado');
+    }
+    const existente = await contas.buscarPorIdentidade(
+      'google',
+      identidade.sub,
+    );
+    if (existente !== null) {
+      // O e-mail atual do Google não importa: a conta é achada pelo `sub` (D81).
+      return {
+        ...(await abrirSessaoDoGoogle(existente.id, identidade.sub)),
+        criada: false,
+      };
+    }
+    if (Email.validar(identidade.email) !== null) {
+      throw new ErroDeRegra('token_google_invalido');
+    }
+    const email = Email.criar(identidade.email);
+    // Sem vínculo automático (D78): o e-mail de outra conta, com senha ou com
+    // outro Google, bloqueia a criação e a conta existente não muda.
+    if (await contas.existeEmail(email)) {
+      throw new ErroDeRegra('email_em_uso');
+    }
+    if (aceiteDosTermos !== true) {
+      throw new ErroDeRegra('aceite_obrigatorio');
+    }
+    const conta = Conta.criar({
+      email,
+      senhaHash: null,
+      criadaEm: relogio.agora(),
+    });
+    const { token, inicial } = novaSessao();
+    try {
+      // Conta, identidade e sessão numa transação; a unicidade no banco
+      // decide a corrida, sem "ler e depois gravar" (CA108).
+      await contas.salvarComIdentidade(
+        conta,
+        { provedor: 'google', sub: identidade.sub },
+        inicial,
+      );
+    } catch (erro) {
+      if (
+        erro instanceof ErroDeIdentidadeDuplicada ||
+        erro instanceof ErroDeEmailDuplicado
+      ) {
+        // Outra primeira entrada do mesmo `sub` gravou antes (no Postgres, a
+        // unicidade do e-mail costuma disparar primeiro): entra nela.
+        const vencedora = await contas.buscarPorIdentidade(
+          'google',
+          identidade.sub,
+        );
+        if (vencedora !== null) {
+          return {
+            ...(await abrirSessaoDoGoogle(vencedora.id, identidade.sub)),
+            criada: false,
+          };
+        }
+        if (erro instanceof ErroDeEmailDuplicado) {
+          throw new ErroDeRegra('email_em_uso');
+        }
+      }
+      throw erro;
+    }
+    return { token, criada: true };
+  }
+
   async function sair(token: string): Promise<void> {
     if (!tokenAceitavel(token)) {
       return;
@@ -501,7 +728,8 @@ export function criarCasosDeUsoDeContas(
   /**
    * Confere a senha da conta autenticada antes de excluir ou exportar. Só o
    * teto da senha é checado antes do hash, na forma recebida, como em
-   * `entrar`.
+   * `entrar`. A conta sem senha (só-Google) confere contra o hash fictício,
+   * com o mesmo custo, e é recusada.
    */
   async function contaComSenhaConferida(
     contaId: ContaId,
@@ -515,18 +743,61 @@ export function criarCasosDeUsoDeContas(
     if (conta === null) {
       throw new ErroNaoEncontrado();
     }
-    if (!(await algumaFormaConfere(senha, conta.senhaHash, sinal))) {
+    const hash = conta.senhaHash ?? (await obterHashFicticio());
+    const confere = await algumaFormaConfere(senha, hash, sinal);
+    if (conta.senhaHash === null || !confere) {
       throw senhaIncorreta();
     }
     return conta;
   }
 
+  /**
+   * Confere um ID token novo do Google (no máximo 10 min) da mesma conta
+   * Google vinculada à conta autenticada (CA103). Qualquer recusa é 403
+   * `google_nao_confere`, nunca 401, que derrubaria a sessão no app.
+   */
+  async function contaComGoogleConferido(
+    contaId: ContaId,
+    idTokenGoogle: unknown,
+  ): Promise<Conta> {
+    if (verificadorGoogle === undefined) {
+      throw googleNaoConfigurado();
+    }
+    const conta = await contas.buscarPorId(contaId);
+    if (conta === null) {
+      throw new ErroNaoEncontrado();
+    }
+    const identidade = await verificarGoogle(idTokenGoogle, googleNaoConfere, {
+      idadeMaximaS: IDADE_MAXIMA_DA_REAUTENTICACAO_S,
+    });
+    const subVinculado = await contas.subDaConta(conta.id, 'google');
+    if (subVinculado === null || subVinculado !== identidade.sub) {
+      throw googleNaoConfere();
+    }
+    return conta;
+  }
+
+  /** Confirma a identidade pela senha ou pelo Google, nunca pelos dois. */
+  async function contaConfirmada(
+    contaId: ContaId,
+    { senha, idTokenGoogle }: ConfirmacaoDeIdentidade,
+    sinal: AbortSignal | undefined,
+  ): Promise<Conta> {
+    if (idTokenGoogle === undefined) {
+      return contaComSenhaConferida(contaId, senha, sinal);
+    }
+    if (senha !== undefined) {
+      throw senhaIncorreta();
+    }
+    return contaComGoogleConferido(contaId, idTokenGoogle);
+  }
+
   async function excluirConta(
     contaId: ContaId,
-    senha: unknown,
+    confirmacao: ConfirmacaoDeIdentidade,
     sinal?: AbortSignal,
   ): Promise<void> {
-    const conta = await contaComSenhaConferida(contaId, senha, sinal);
+    const conta = await contaConfirmada(contaId, confirmacao, sinal);
     await dadosDaConta.excluirTudo(conta.id);
   }
 
@@ -535,13 +806,15 @@ export function criarCasosDeUsoDeContas(
    * os outros módulos (porta) mais as sessões e a conta.
    */
   async function medirExportacao(contaId: ContaId): Promise<number> {
-    const [dosOutrosModulos, quantasSessoes] = await Promise.all([
+    const [dosOutrosModulos, quantasSessoes, identidades] = await Promise.all([
       dadosDaConta.medirDosOutrosModulos(contaId),
       sessoes.contarDaConta(contaId),
+      contas.listarIdentidades(contaId),
     ]);
     return (
       dosOutrosModulos +
       quantasSessoes * BYTES_POR_SESSAO_NA_MEDIDA +
+      identidades.length * BYTES_POR_IDENTIDADE_NA_MEDIDA +
       BYTES_DA_CONTA_NA_MEDIDA
     );
   }
@@ -553,6 +826,7 @@ export function criarCasosDeUsoDeContas(
   function montarExportacao(
     conta: Conta,
     sessoesDaConta: readonly SessaoDaConta[],
+    identidades: readonly IdentidadeExternaDaConta[],
     partes: PartesExportadas,
   ): ExportacaoV1 {
     return {
@@ -567,20 +841,28 @@ export function criarCasosDeUsoDeContas(
         criadaEm: sessao.criadaEm.toISOString(),
         expiraEm: sessao.expiraEm.toISOString(),
       })),
+      identidadesExternas: identidades.map((identidade) => ({
+        provedor: identidade.provedor,
+        sub: identidade.sub,
+        vinculadaEm: identidade.vinculadaEm.toISOString(),
+      })),
       perfil: partes.perfil,
       trampos: partes.trampos,
       servicos: partes.servicos,
       candidaturas: partes.candidaturas,
       conversas: partes.conversas,
+      avaliacoesFeitas: partes.avaliacoesFeitas,
+      avaliacoesRecebidas: partes.avaliacoesRecebidas,
+      favoritos: partes.favoritos,
     };
   }
 
   async function exportarDados(
     contaId: ContaId,
-    senha: unknown,
+    confirmacao: ConfirmacaoDeIdentidade,
     { serializar, sinal }: OpcoesDaExportacao,
   ): Promise<string> {
-    const conta = await contaComSenhaConferida(contaId, senha, sinal);
+    const conta = await contaConfirmada(contaId, confirmacao, sinal);
     // A senha é conferida fora da fila (o scrypt tem o semáforo dele). A
     // vaga cobre a medida, a coleta e a serialização, tudo o que pesa em
     // memória; ela é liberada também em erro.
@@ -592,11 +874,14 @@ export function criarCasosDeUsoDeContas(
         if (!(tamanho <= TETO_DA_EXPORTACAO_BYTES)) {
           throw new ErroDeRegra('exportacao_grande');
         }
-        const [sessoesDaConta, partes] = await Promise.all([
+        const [sessoesDaConta, identidades, partes] = await Promise.all([
           sessoes.listarDaConta(conta.id),
+          contas.listarIdentidades(conta.id),
           dadosDaConta.coletarDosOutrosModulos(conta.id),
         ]);
-        return serializar(montarExportacao(conta, sessoesDaConta, partes));
+        return serializar(
+          montarExportacao(conta, sessoesDaConta, identidades, partes),
+        );
       }, naFila(sinal)),
     );
   }
@@ -700,6 +985,7 @@ export function criarCasosDeUsoDeContas(
   return {
     criarConta,
     entrar,
+    entrarComGoogle,
     sair,
     validarSessao,
     excluirConta,

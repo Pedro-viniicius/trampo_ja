@@ -7,6 +7,8 @@ import * as SecureStore from 'expo-secure-store';
  *
  * Junto do token fica a impressão da conta (D43), que a sessão calcula a
  * partir do e-mail: quem lê uma lê a outra, e nenhuma das duas vai para log.
+ * Fica também o método com que a sessão foi aberta (D80), que decide como a
+ * exclusão e a exportação confirmam a identidade.
  */
 export interface ArmazenamentoDeToken {
   /** O token guardado, ou `null` sem sessão. */
@@ -17,18 +19,38 @@ export interface ArmazenamentoDeToken {
    */
   lerConta?(): Promise<string | null>;
   /**
-   * Grava o token e a impressão da conta. Sem `conta` (ou vazia), a
-   * impressão anterior é apagada: ela nunca fica de outra sessão.
+   * O método gravado com o token, ou `null` sem ele (vale `senha`). Opcional,
+   * como `lerConta`.
    */
-  gravar(token: string, conta?: string): Promise<void>;
-  /** Apaga o token e a impressão; sem nada guardado, não faz nada. */
+  lerMetodo?(): Promise<MetodoDaSessao | null>;
+  /**
+   * Grava o token, a impressão da conta e o método, tudo ou nada. Sem
+   * `conta` (ou vazia), a impressão anterior é apagada; sem `metodo`, o
+   * método anterior também: nenhum dos dois fica de outra sessão.
+   */
+  gravar(token: string, conta?: string, metodo?: MetodoDaSessao): Promise<void>;
+  /** Apaga o token, a impressão e o método; sem nada guardado, não faz nada. */
   apagar(): Promise<void>;
+}
+
+/**
+ * Como a sessão foi aberta: com e-mail e senha ou com Google (ADR-012). Uma
+ * conta tem um único método (D78, sem vínculo), então o da sessão é sempre o
+ * da conta. Nunca é o ID token: ele não é guardado (CA104).
+ */
+export type MetodoDaSessao = 'senha' | 'google';
+
+/** O valor lido é um método conhecido; outro valor vale como ausente. */
+export function ehMetodoDaSessao(valor: unknown): valor is MetodoDaSessao {
+  return valor === 'senha' || valor === 'google';
 }
 
 /** Chave fixa no `expo-secure-store` (letras, `.`, `-` e `_`). */
 export const CHAVE_DO_TOKEN = 'trampoja.token';
 /** Chave da impressão da conta (D43), no mesmo formato. */
 export const CHAVE_DA_CONTA = 'trampoja.conta';
+/** Chave do método da sessão (D80), no mesmo formato. */
+export const CHAVE_DO_METODO = 'trampoja.metodo';
 /** Nome do arquivo marcador de instalação em `Paths.document` (S2). */
 export const NOME_DO_MARCADOR = 'trampoja.instalacao';
 /** Conteúdo fixo do marcador: ele não guarda dado nenhum. */
@@ -53,7 +75,11 @@ export function marcadorEmDocumentos(): MarcadorDeInstalacao {
       return new File(Paths.document, NOME_DO_MARCADOR).exists;
     },
     criar() {
-      new File(Paths.document, NOME_DO_MARCADOR).write(CONTEUDO_DO_MARCADOR);
+      // `writeSync`: desde o SDK 58, `write` devolve uma promessa. O marcador
+      // precisa existir quando `criar` volta, e a falha precisa sair daqui.
+      new File(Paths.document, NOME_DO_MARCADOR).writeSync(
+        CONTEUDO_DO_MARCADOR,
+      );
     },
   };
 }
@@ -87,11 +113,12 @@ async function lerChave(chave: string): Promise<string | null> {
   return valor === null || valor === '' ? null : valor;
 }
 
-/** Tenta apagar as duas chaves; lança se alguma falhou. */
+/** Tenta apagar as três chaves; lança se alguma falhou. */
 async function apagarTudo(): Promise<void> {
   const resultados = await Promise.allSettled([
     SecureStore.deleteItemAsync(CHAVE_DO_TOKEN, OPCOES),
     SecureStore.deleteItemAsync(CHAVE_DA_CONTA, OPCOES),
+    SecureStore.deleteItemAsync(CHAVE_DO_METODO, OPCOES),
   ]);
   if (resultados.some((r) => r.status === 'rejected')) {
     throw new Error('apagar');
@@ -101,10 +128,10 @@ async function apagarTudo(): Promise<void> {
 /**
  * Adaptador real, sobre o `expo-secure-store`.
  *
- * Antes do primeiro `ler`, `lerConta` ou `gravar`, confere o marcador de
- * instalação, uma vez por instância (a raiz do app cria uma por execução).
- * Sem o marcador (ou sem conseguir conferir), apaga o token e a impressão e
- * só então cria o marcador: o app abre anônimo. Se apagar falhar, a operação
+ * Antes do primeiro `ler`, `lerConta`, `lerMetodo` ou `gravar`, confere o
+ * marcador de instalação, uma vez por instância (a raiz do app cria uma por
+ * execução). Sem o marcador (ou sem conseguir conferir), apaga o token, a
+ * impressão e o método e só então cria o marcador: o app abre anônimo. Se apagar falhar, a operação
  * falha com `ErroDoArmazenamento` e o marcador não é criado; a próxima
  * operação tenta de novo. Se só criar o marcador falhar, o secure-store já
  * está limpo e o app segue; a próxima execução limpa de novo.
@@ -167,7 +194,17 @@ export function criarArmazenamentoSeguro(
         throw new ErroDoArmazenamento('ler');
       }
     },
-    async gravar(token, conta) {
+    async lerMetodo() {
+      await conferirUmaVez('ler');
+      let valor: string | null;
+      try {
+        valor = await lerChave(CHAVE_DO_METODO);
+      } catch {
+        throw new ErroDoArmazenamento('ler');
+      }
+      return ehMetodoDaSessao(valor) ? valor : null;
+    },
+    async gravar(token, conta, metodo) {
       await conferirUmaVez('gravar');
       try {
         await SecureStore.setItemAsync(CHAVE_DO_TOKEN, token, OPCOES);
@@ -180,8 +217,14 @@ export function criarArmazenamentoSeguro(
         } else {
           await SecureStore.setItemAsync(CHAVE_DA_CONTA, conta, OPCOES);
         }
+        if (metodo === undefined) {
+          await SecureStore.deleteItemAsync(CHAVE_DO_METODO, OPCOES);
+        } else {
+          await SecureStore.setItemAsync(CHAVE_DO_METODO, metodo, OPCOES);
+        }
       } catch {
-        // Tudo ou nada: sem a impressão certa, o token novo não fica.
+        // Tudo ou nada: sem a impressão e o método certos, o token novo não
+        // fica.
         try {
           await SecureStore.deleteItemAsync(CHAVE_DO_TOKEN, OPCOES);
         } catch {
@@ -204,18 +247,23 @@ export function criarArmazenamentoSeguro(
 /** Fake em memória para os testes, com o mesmo contrato do adaptador real. */
 export interface ArmazenamentoEmMemoria extends ArmazenamentoDeToken {
   lerConta(): Promise<string | null>;
+  lerMetodo(): Promise<MetodoDaSessao | null>;
   /** O token guardado agora, sem passar pela porta (só para asserção). */
   readonly atual: () => string | null;
   /** A impressão guardada agora, sem passar pela porta (só para asserção). */
   readonly contaAtual: () => string | null;
+  /** O método guardado agora, sem passar pela porta (só para asserção). */
+  readonly metodoAtual: () => MetodoDaSessao | null;
 }
 
 export function criarArmazenamentoEmMemoria(
   inicial: string | null = null,
   contaInicial: string | null = null,
+  metodoInicial: MetodoDaSessao | null = null,
 ): ArmazenamentoEmMemoria {
   let token: string | null = inicial === '' ? null : inicial;
   let conta: string | null = contaInicial === '' ? null : contaInicial;
+  let metodo: MetodoDaSessao | null = metodoInicial;
   return {
     async ler() {
       return token;
@@ -223,15 +271,21 @@ export function criarArmazenamentoEmMemoria(
     async lerConta() {
       return conta;
     },
-    async gravar(novo, novaConta) {
+    async lerMetodo() {
+      return metodo;
+    },
+    async gravar(novo, novaConta, novoMetodo) {
       token = novo;
       conta = novaConta === undefined || novaConta === '' ? null : novaConta;
+      metodo = novoMetodo ?? null;
     },
     async apagar() {
       token = null;
       conta = null;
+      metodo = null;
     },
     atual: () => token,
     contaAtual: () => conta,
+    metodoAtual: () => metodo,
   };
 }

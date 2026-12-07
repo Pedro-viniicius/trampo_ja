@@ -18,6 +18,74 @@ export class ErroDeEmailDuplicado extends Error {
   }
 }
 
+/**
+ * Lançado por `RepositorioDeContas.salvarComIdentidade` quando a identidade
+ * externa (`provedor`, `sub`) já está gravada, ex.: duas primeiras entradas
+ * simultâneas com o mesmo Google (CA108). Não carrega o `sub` nem o id.
+ */
+export class ErroDeIdentidadeDuplicada extends Error {
+  constructor() {
+    super('identidade_duplicada');
+    this.name = 'ErroDeIdentidadeDuplicada';
+  }
+}
+
+/** Provedores de identidade externa aceitos (ADR-012). */
+export type ProvedorDeIdentidade = 'google';
+
+/** Identidade externa a gravar com a conta nova. */
+export interface IdentidadeExterna {
+  readonly provedor: ProvedorDeIdentidade;
+  /** Identificador estável da conta no provedor; dado pessoal (CA104). */
+  readonly sub: string;
+}
+
+/** Identidade externa gravada, como sai na exportação. */
+export interface IdentidadeExternaDaConta {
+  readonly provedor: string;
+  readonly sub: string;
+  readonly vinculadaEm: Date;
+}
+
+/** O que a API aproveita de um ID token do Google já verificado. */
+export interface IdentidadeGoogle {
+  readonly sub: string;
+  readonly email: string;
+  /** `true` só quando o claim `email_verified` é o booleano `true`. */
+  readonly emailVerificado: boolean;
+  /** Claim `iat`. */
+  readonly emitidoEm: Date;
+}
+
+/**
+ * Recusa do verificador do ID token do Google. `invalido`: assinatura, emissor,
+ * público, validade, idade ou claims; `indisponivel`: as chaves públicas do
+ * Google não puderam ser obtidas. Mensagem fixa e sem `cause`: o erro da
+ * biblioteca carrega o payload do token (e-mail e `sub`), que nunca vai a log.
+ */
+export class ErroDeTokenGoogle extends Error {
+  readonly motivo: 'invalido' | 'indisponivel';
+
+  constructor(motivo: 'invalido' | 'indisponivel') {
+    super(`token_google_${motivo}`);
+    this.name = 'ErroDeTokenGoogle';
+    this.motivo = motivo;
+  }
+}
+
+/** Verifica o ID token do Google (CA101). O adaptador real usa `jose`. */
+export interface VerificadorDeTokenGoogle {
+  /**
+   * Devolve a identidade do token válido ou lança `ErroDeTokenGoogle`. Com
+   * `idadeMaximaS`, recusa também o token emitido (`iat`) há mais tempo que
+   * isso (reautenticação, CA103).
+   */
+  verificar(
+    idToken: string,
+    opcoes?: { readonly idadeMaximaS?: number },
+  ): Promise<IdentidadeGoogle>;
+}
+
 /** Primeira sessão da conta, gravada junto com ela no cadastro (S7). */
 export interface SessaoInicial {
   /** SHA-256 (hex) do token; o token em si nunca é gravado. */
@@ -36,6 +104,33 @@ export interface RepositorioDeContas {
   /** Conta pelo id; `null` se não existir ou se o id não for um uuid. */
   buscarPorId(id: ContaId): Promise<Conta | null>;
   existeEmail(email: Email): Promise<boolean>;
+  /** Conta vinculada à identidade externa, ou `null`. */
+  buscarPorIdentidade(
+    provedor: ProvedorDeIdentidade,
+    sub: string,
+  ): Promise<Conta | null>;
+  /**
+   * Grava, numa só transação, a conta nova (sem senha), a identidade externa
+   * dela e a primeira sessão. Lança `ErroDeEmailDuplicado` se o e-mail já
+   * existir e `ErroDeIdentidadeDuplicada` se a identidade já existir; nos dois
+   * casos nada fica gravado. Nunca vincula a identidade a uma conta existente
+   * (CA102, D78).
+   */
+  salvarComIdentidade(
+    conta: Conta,
+    identidade: IdentidadeExterna,
+    sessaoInicial: SessaoInicial,
+  ): Promise<void>;
+  /** `sub` da identidade do provedor vinculada à conta, ou `null`. */
+  subDaConta(
+    contaId: ContaId,
+    provedor: ProvedorDeIdentidade,
+  ): Promise<string | null>;
+  /**
+   * Identidades externas da conta (exportação, CA104), da mais antiga para a
+   * mais nova. Id fora do formato devolve lista vazia.
+   */
+  listarIdentidades(contaId: ContaId): Promise<IdentidadeExternaDaConta[]>;
 }
 
 /** Sessão da conta como sai na exportação: só as datas, nunca o hash. */
@@ -157,8 +252,8 @@ export const FORMATO_DA_EXPORTACAO = 'trampo-ja.exportacao.v1';
 /**
  * Partes da exportação que vêm dos outros módulos (ADR-005). Datas em ISO 8601
  * (`prazo` em `AAAA-MM-DD`). Só dados da própria conta: de terceiros, apenas o
- * `outroUsuarioId` das conversas; nada de colunas derivadas (`cidade_normalizada`,
- * `texto_busca`).
+ * `outroUsuarioId` das conversas e o `contaId` dos favoritos; nada de colunas
+ * derivadas (`cidade_normalizada`, `texto_busca`).
  */
 export interface PerfilExportado {
   readonly nome: string;
@@ -216,12 +311,40 @@ export interface ConversaExportada {
   readonly minhasMensagens: readonly MensagemExportada[];
 }
 
+/** Avaliação feita pela conta (CA93), com o comentário que ela escreveu. */
+export interface AvaliacaoFeitaExportada {
+  readonly trampoId: string;
+  readonly nota: number;
+  readonly destaques: readonly string[];
+  readonly comentario: string | null;
+  readonly criadaEm: string;
+}
+
+/**
+ * Avaliação recebida pela conta (CA93): só a nota, os destaques e a data. O
+ * comentário é texto de terceiro e o avaliador fica de fora.
+ */
+export interface AvaliacaoRecebidaExportada {
+  readonly nota: number;
+  readonly destaques: readonly string[];
+  readonly criadaEm: string;
+}
+
+/** Conta na equipe favorita da conta (CA93): só o id e a data. */
+export interface FavoritoExportado {
+  readonly contaId: string;
+  readonly criadoEm: string;
+}
+
 export interface PartesExportadas {
   readonly perfil: PerfilExportado | null;
   readonly trampos: readonly TrampoExportado[];
   readonly servicos: readonly ServicoExportado[];
   readonly candidaturas: readonly CandidaturaExportada[];
   readonly conversas: readonly ConversaExportada[];
+  readonly avaliacoesFeitas: readonly AvaliacaoFeitaExportada[];
+  readonly avaliacoesRecebidas: readonly AvaliacaoRecebidaExportada[];
+  readonly favoritos: readonly FavoritoExportado[];
 }
 
 /** JSON `trampo-ja.exportacao.v1` devolvido por `POST /contas/eu/exportacao`. */
@@ -236,6 +359,12 @@ export interface ExportacaoV1 extends PartesExportadas {
   readonly sessoes: readonly {
     readonly criadaEm: string;
     readonly expiraEm: string;
+  }[];
+  /** Identidades externas (login com Google); lista vazia na conta com senha. */
+  readonly identidadesExternas: readonly {
+    readonly provedor: string;
+    readonly sub: string;
+    readonly vinculadaEm: string;
   }[];
 }
 

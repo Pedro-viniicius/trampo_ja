@@ -85,11 +85,17 @@ describe('CA19 — conta sem nada e campos opcionais', () => {
       geradoEm: DATA_ISO,
       conta: { id: vazia.contaId, email: vazia.email, criadaEm: DATA_ISO },
       sessoes: [{ criadaEm: DATA_ISO, expiraEm: DATA_ISO }],
+      // Login com Google (CA104): a conta com senha vem com a lista vazia.
+      identidadesExternas: [],
       perfil: null,
       trampos: [],
       servicos: [],
       candidaturas: [],
       conversas: [],
+      // V2b (CA93): as listas de avaliações e favoritos também vêm vazias.
+      avaliacoesFeitas: [],
+      avaliacoesRecebidas: [],
+      favoritos: [],
     });
   });
 

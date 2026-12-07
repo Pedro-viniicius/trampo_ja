@@ -1,4 +1,8 @@
-/** Textos da interface (pt-BR), por tela. Entregas 2a, 2b e 2c. */
+/**
+ * Textos da interface (pt-BR), por tela. Entregas 2a, 2b, 2c e V2
+ * (spec docs/produto/specs/visual-v2.md). Na V2 o texto que já existia
+ * mantém a chave; só o valor muda quando a spec pede.
+ */
 
 const plural = (n: number, um: string, varios: string): string =>
   n === 1 ? um : varios;
@@ -15,8 +19,14 @@ export const textos = {
     publicar: 'Publicar',
     conversas: 'Conversas',
     perfil: 'Perfil',
+    // V2: abas por modo (freela: Início, Meus trampos, Conversas, Perfil;
+    // contratante: Início, Demandas, Buscar, Mensagens, Perfil).
+    meusTrampos: 'Meus trampos',
+    demandas: 'Demandas',
+    mensagens: 'Mensagens',
   },
   gerais: {
+    publicadoEm: (data: string): string => `Publicado em ${data}`,
     toastFechar: 'Fechar aviso',
     ajudaValor: 'Digite o valor em reais, por exemplo 150,00.',
     tentarDeNovo: 'Tentar de novo',
@@ -40,6 +50,27 @@ export const textos = {
     tipoTrampo: 'Trampo',
     tipoServico: 'Serviço',
     status: (rotulo: string): string => `Status: ${rotulo}`,
+    // V2
+    /** Rótulo falado da nota (o número também aparece em texto). */
+    nota: (nota: string): string => `Nota ${nota} de 5`,
+    maisOpcoes: 'Mais opções',
+    agoraNao: 'Agora não',
+  },
+  modo: {
+    /** Cartão de modo no Perfil do freela (leva ao modo contratante). */
+    cartaoFreela: {
+      titulo: 'Modo contratante',
+      descricao: 'Quero contratar também',
+    },
+    /** Cartão de modo no Perfil da empresa (leva ao modo freela). */
+    cartaoContratante: {
+      titulo: 'Modo freela',
+      descricao: 'Quero trabalhar como freela também',
+    },
+    trocarParaContratante: 'Trocar para o modo contratante',
+    trocarParaFreela: 'Trocar para o modo freela',
+    ativoFreela: 'Modo freela ativo',
+    ativoContratante: 'Modo contratante ativo',
   },
   entrada: {
     frase: 'Ache trampo. Ache quem faça.',
@@ -48,7 +79,8 @@ export const textos = {
     logo: 'Logo do Trampo Já',
   },
   entrar: {
-    titulo: 'Entrar',
+    titulo: 'Bora pro próximo trampo?',
+    subtitulo: 'Entre para ver trampos perto de você.',
     email: 'E-mail',
     senha: 'Senha',
     mostrarSenha: 'Mostrar senha',
@@ -59,7 +91,13 @@ export const textos = {
     semConta: 'Ainda não tem conta?',
   },
   cadastro: {
-    titulo: 'Criar conta',
+    titulo: 'Cadastre-se!',
+    objetivo: 'Qual é o seu objetivo principal?',
+    querContratar: 'Quero contratar',
+    querTrampar: 'Quero trampar',
+    dicaContratar: 'Você pode alternar para trabalhador no seu perfil.',
+    dicaTrampar: 'Você pode alternar para contratante no seu perfil.',
+    escolhaObjetivo: 'Escolha um objetivo para continuar',
     email: 'E-mail',
     senha: 'Senha',
     ajudaSenha: 'Mínimo de 8 caracteres',
@@ -75,22 +113,84 @@ export const textos = {
     aceiteTermos: 'Termos de uso',
     aceitePolitica: 'Política de privacidade',
   },
+  // Login com Google (spec login-google): botão, separador e confirmação.
+  acessoGoogle: {
+    continuar: 'Continuar com Google',
+    confirmar: 'Confirmar com Google',
+    aguardando: 'Aguardando o Google…',
+    entrando: 'Entrando…',
+    dica: 'Abre a escolha da sua conta do Google',
+    separador: 'ou use seu e-mail',
+    semConexaoMotivo: 'Sem conexão. Conecte-se para entrar com Google.',
+  },
+  concluirCadastroGoogle: {
+    titulo: 'Falta pouco!',
+    /** Seguido do e-mail (em negrito) e de ponto final. */
+    antesDoEmail:
+      'Você vai criar sua conta no Trampo Já com a conta do Google ',
+    semEmail:
+      'Você vai criar sua conta no Trampo Já com a sua conta do Google.',
+    criarConta: 'Criar conta',
+    criando: 'Criando conta…',
+    cancelar: 'Cancelar',
+    semConexaoMotivo: 'Sem conexão. Conecte-se para criar a conta.',
+  },
+  confirmacaoGoogle: {
+    titulo: 'Confirme que é você',
+    texto: 'Escolha de novo a sua conta do Google para continuar.',
+    confirmado: (email: string): string => `Confirmado com Google: ${email}`,
+    confirmadoSemEmail: 'Confirmado com Google.',
+    motivo: 'Confirme com Google para continuar.',
+    indisponivel:
+      'A confirmação com Google não está disponível neste aparelho agora. Tente de novo mais tarde.',
+  },
   inicio: {
     saudacao: (nome: string): string => `Olá, ${nome}`,
     saudacaoSemNome: 'Olá!',
-    buscar: 'Buscar trampos e serviços',
+    buscar: 'Buscar trampos',
     publicarTrampo: 'Publicar trampo',
     ofertarServico: 'Ofertar serviço',
     trampos: 'Trampos recentes',
     servicos: 'Serviços recentes',
     vazio: 'Ainda não há anúncios',
     vazioTexto: 'Assim que alguém publicar, aparece aqui.',
-    minhasCandidaturas: 'Minhas candidaturas',
+    minhasCandidaturas: 'Ver meus trampos',
     erroSecao: 'Não foi possível carregar esta parte.',
+  },
+  inicioFreela: {
+    titulo: 'Encontre seu próximo trampo',
+    destaque: 'Suas candidaturas',
+    emAnalise: (n: number): string => `${n} em análise`,
+    verMeusTrampos: 'Ver meus trampos',
+    semCandidaturas: 'Você ainda não se candidatou',
+    acompanhe: 'Veja em que pé está cada uma',
+    verTrampos: 'Ver trampos abertos',
+    cidade: 'Cidade',
+    mostrandoNaCidade: 'Mostrando trampos nesta cidade',
+    todas: 'Todas',
+  },
+  inicioContratante: {
+    ola: 'Olá,',
+    precisa: 'Precisa de gente hoje?',
+    publique: 'Publique uma demanda em 1 minuto.',
+    novaDemanda: 'Publicar nova demanda',
+    abertas: 'Demandas abertas',
+    verDemandas: 'Ver demandas',
+    interessados: (n: number): string =>
+      `${n} ${plural(n, 'interessado', 'interessados')}`,
+    semDemandas: 'Você ainda não publicou demandas',
+    semDemandasTexto: 'Publique a primeira e receba candidaturas.',
+    semAbertasTexto: 'As demandas em andamento e encerradas estão em Demandas.',
+    equipe: 'Minha equipe favorita',
+    verPerfil: 'Ver perfil',
+    recontratar: 'Recontratar',
+    recontratarCom: (nome: string): string => `Recontratar ${nome}`,
   },
   buscar: {
     titulo: 'Buscar',
     campo: 'Buscar trampos e serviços',
+    tituloTrampos: 'Buscar trampos',
+    campoTrampos: 'Buscar por trampo ou categoria',
     abaTrampos: 'Trampos',
     abaServicos: 'Serviços',
     categoria: 'Categoria',
@@ -119,10 +219,11 @@ export const textos = {
     lerMais: 'Ler mais',
     lerMenos: 'Ler menos',
     publicadoPor: 'Publicado por',
-    candidatar: 'Candidatar-se',
+    candidatar: 'Quero me candidatar',
     jaCandidatou: 'Candidatura enviada',
     verCandidaturas: (n: number): string => `Ver candidaturas (${n})`,
     fechado: 'Este trampo não recebe mais candidaturas.',
+    local: 'Local',
     seloAberto: 'Aberto',
     seloEmAndamento: 'Em andamento',
     seloEncerrado: 'Encerrado',
@@ -139,7 +240,25 @@ export const textos = {
       'Você só pode conversar com quem tem uma candidatura ou contratação com você.',
   },
   conversas: {
-    titulo: 'Conversas',
+    titulo: 'Mensagens',
+    subtituloFreela: 'Converse com seus contratantes',
+    subtituloContratante: 'Converse com os profissionais',
+    buscar: 'Buscar conversa',
+    semResultadoDaBusca: 'Nenhuma conversa com esse nome.',
+    contexto: (titulo: string): string => `Sobre: ${titulo}`,
+    /** Só preenchem o campo: a pessoa revisa e envia. */
+    respostasRapidas: ['Estou a caminho', 'Cheguei!', 'Vou atrasar 10 min'],
+    respostasRapidasRotulo: 'Respostas rápidas',
+    usarResposta: (texto: string): string => `Escrever "${texto}"`,
+    diaHoje: 'Hoje',
+    diaOntem: 'Ontem',
+    /** Faixa de contexto do chat (quadro 09): o toque abre o trampo. */
+    abrirTrampoDaFaixa: (
+      titulo: string,
+      status: string,
+      valor: string,
+    ): string => `Abrir ${titulo}. ${status}. ${valor}`,
+    previaMinha: (texto: string): string => `Você: ${texto}`,
     vazio: 'Nenhuma conversa ainda',
     vazioTexto:
       'Suas conversas aparecem aqui depois de uma candidatura ou contratação.',
@@ -205,6 +324,20 @@ export const textos = {
     camposNome: 'nome',
     camposCidade: 'cidade',
     camposHabilidades: 'habilidades',
+    // V2
+    ajustes: 'Ajustes da conta',
+    modoRotulo: 'Modo',
+    candidaturasEnviadas: (n: number): string =>
+      `${n} ${plural(n, 'candidatura enviada', 'candidaturas enviadas')}`,
+    confirmadas: (n: number): string =>
+      `${n} ${plural(n, 'aceita', 'aceitas')}`,
+    abaAvaliacoes: (nota: string): string => `Avaliações ${nota}`,
+    resumo: 'Resumo',
+    dicas: 'Dicas & minicursos',
+    tituloEmpresa: 'Perfil da empresa',
+    infoEmpresa: 'Informações da empresa',
+    infoEmpresaTexto: 'Cidade e sobre a empresa',
+    editarTexto: 'Foto, bio e nome',
   },
   editarPerfil: {
     titulo: 'Editar perfil',
@@ -245,7 +378,7 @@ export const textos = {
     servicoAjuda: 'Quero oferecer o que sei fazer.',
   },
   formularioDeAnuncio: {
-    tituloTrampo: 'Publicar trampo',
+    tituloTrampo: 'Nova demanda',
     tituloServico: 'Ofertar serviço',
     titulo: 'Título',
     descricao: 'Descrição',
@@ -263,21 +396,23 @@ export const textos = {
       'Digite dia, mês e ano; as barras entram sozinhas. Exemplo: 31/12/2026.',
     avisoVisibilidade:
       'Título, descrição e cidade aparecem para quem usa o Trampo Já. Não coloque telefone, endereço ou documentos.',
-    publicarTrampo: 'Publicar trampo',
+    publicarTrampo: 'Publicar demanda',
     ofertarServico: 'Ofertar serviço',
     enviando: 'Enviando…',
     semConexaoMotivo: 'Sem conexão. Conecte-se para publicar.',
-    publicadoTrampo: 'Trampo publicado!',
-    publicadoTrampoTexto: 'Ele já aparece na busca.',
+    publicadoTrampo: 'Demanda publicada!',
+    publicadoTrampoTexto: 'Ela já aparece na busca.',
     publicadoServico: 'Serviço ofertado!',
     publicadoServicoTexto: 'Ele já aparece na busca.',
-    verTrampo: 'Ver trampo',
+    verTrampo: 'Ver demanda',
     verServico: 'Ver serviço',
-    publicarOutro: 'Publicar outro',
+    publicarOutro: 'Publicar outra',
     ofertarOutro: 'Ofertar outro',
+    /** Rodapé do formulário: o valor como foi digitado. */
+    valorNoRodape: (valor: string): string => `R$ ${valor}`,
   },
   candidatar: {
-    titulo: 'Candidatar-se',
+    titulo: 'Quero me candidatar',
     mensagem: 'Mensagem para o empregador',
     valor: 'Valor proposto (R$)',
     avisoVisibilidade:
@@ -286,8 +421,6 @@ export const textos = {
     enviando: 'Enviando…',
     semConexaoMotivo: 'Sem conexão. Conecte-se para enviar sua candidatura.',
     fecharFolha: 'Fechar candidatura',
-    enviada:
-      'Candidatura enviada! Você pode acompanhar em Minhas candidaturas.',
     aceita: 'Candidatura aceita. Que tal combinar os detalhes na conversa?',
     verCandidaturas: (n: number | null): string =>
       n === null ? 'Ver candidaturas' : `Ver candidaturas (${n})`,
@@ -323,12 +456,172 @@ export const textos = {
     enviadaEm: (data: string): string => `Enviada em ${data}`,
     verPerfil: (nome: string | null): string =>
       `Ver perfil de ${nome ?? 'candidato'}`,
-    trampoEmAndamento: 'Este trampo está em andamento.',
-    trampoEncerrado: 'Este trampo está encerrado.',
+    trampoEmAndamento: 'Esta demanda está em andamento.',
+    trampoEncerrado: 'Esta demanda está encerrada.',
     semConexaoMotivo: 'Sem conexão. Conecte-se para aceitar.',
     aceitaToast:
       'Candidatura aceita. Que tal combinar os detalhes na conversa?',
     conversar: 'Conversar',
+  },
+  candidaturaEnviada: {
+    titulo: 'Candidatura enviada!',
+    texto: (autor: string): string =>
+      `${autor} vai analisar seu perfil. Acompanhe a resposta em Meus trampos.`,
+    textoSemAutor: 'Acompanhe a resposta em Meus trampos.',
+    passos: {
+      enviada: 'Enviada',
+      emAnalise: 'Em análise',
+      confirmado: 'Confirmado',
+      recusada: 'Recusada',
+    },
+    passo: (n: number, rotulo: string): string => `Passo ${n} de 3: ${rotulo}`,
+    verMeusTrampos: 'Ver em Meus trampos',
+    buscarMais: 'Buscar mais trampos',
+  },
+  meusTrampos: {
+    titulo: 'Meus trampos',
+    subtitulo: 'Acompanhe candidaturas e trabalhos',
+    abaAnalise: 'Em análise',
+    abaConfirmados: 'Confirmados',
+    abaEncerrados: 'Encerrados',
+    vazioAnalise: 'Nenhuma candidatura em análise',
+    vazioConfirmados: 'Quando um contratante aceitar, aparece aqui.',
+    vazioEncerrados: 'Nada por aqui ainda.',
+    verTrampos: 'Ver trampos abertos',
+    mensagem: 'Mensagem',
+    mensagemPara: (nome: string | null): string =>
+      nome ? `Mensagem para ${nome}` : 'Mandar mensagem',
+    publicadoPor: (nome: string): string => `Por ${nome}`,
+  },
+  demandas: {
+    titulo: 'Demandas',
+    nova: 'Nova demanda',
+    abaAbertas: 'Abertas',
+    abaAndamento: 'Em andamento',
+    abaEncerradas: 'Encerradas',
+    criadaEm: (data: string): string => `Criada em ${data}`,
+    verCandidatos: 'Ver candidatos',
+    verCandidatosDe: (titulo: string): string => `Ver candidatos de ${titulo}`,
+    verCandidatosComN: (n: number): string => `Ver candidatos (${n})`,
+    editarDe: (titulo: string): string => `Editar ${titulo}`,
+    abrirDemanda: (titulo: string): string => `Abrir ${titulo}`,
+    vazioAbertas: 'Nenhuma demanda aberta',
+    vazioAndamento: 'Nenhuma demanda em andamento',
+    vazioEncerradas: 'Nenhuma demanda encerrada',
+    publicar: 'Publicar demanda',
+    confirmado: 'Confirmado',
+  },
+  candidatos: {
+    subtitulo: (n: number): string =>
+      `${n} ${plural(n, 'candidato', 'candidatos')}`,
+    vazio: 'Ainda sem candidaturas. Quando alguém se candidatar, aparece aqui.',
+  },
+  buscarFreelancers: {
+    titulo: 'Buscar freelancers',
+    campo: 'Buscar por serviço, nome ou categoria',
+    filtros: 'Filtros',
+    filtrosAtivos: (n: number): string =>
+      `Filtros, ${n} ${plural(n, 'ativo', 'ativos')}`,
+    verServico: 'Ver serviço',
+    verServicoDe: (nome: string): string => `Ver serviço de ${nome}`,
+    aPartirDe: (valor: string): string => `A partir de ${valor}`,
+  },
+  dicas: {
+    titulo: 'Dicas & minicursos',
+    subtitulo: 'Aprenda e chegue bem no trampo',
+    sobretitulo: 'Seu próximo passo',
+    destaque: 'Prepare-se para novas oportunidades',
+    destaqueTexto: 'Aprenda algo novo em poucos minutos.',
+    explorar: 'Explorar conteúdos',
+    categorias: 'Categorias',
+    conteudos: (n: number): string =>
+      `${n} ${plural(n, 'conteúdo', 'conteúdos')}`,
+    todos: 'Todos',
+    categoria: {
+      conseguir_trabalho: 'Conseguir trabalho',
+      atendimento: 'Atendimento ao cliente',
+      garcom_e_cozinha: 'Garçom e cozinha',
+      eventos: 'Eventos',
+      comercio_e_estoque: 'Comércio e estoque',
+      seguranca: 'Segurança no trabalho',
+    },
+    paraComecar: 'Dicas para começar',
+    tipoDica: 'Dica rápida',
+    tipoMinicurso: 'Minicurso',
+    minutos: (n: number): string => `${n} min`,
+    paraLembrar: 'Para lembrar',
+    voltar: 'Voltar às dicas',
+    vazio: 'Nenhum conteúdo nesta categoria ainda.',
+  },
+  avaliar: {
+    titulo: 'Avaliar profissional',
+    tituloContratante: 'Avaliar contratante',
+    notaRotulo: 'Nota',
+    notaVazia: 'Toque nas estrelas',
+    /** Índice = nota − 1. */
+    notas: ['Ruim', 'Regular', 'Bom', 'Muito bom', 'Excelente!'],
+    rotuloEstrela: (n: number): string =>
+      `${n} ${plural(n, 'estrela', 'estrelas')}`,
+    destaques: 'O que se destacou?',
+    /** Destaques de quem é avaliado como freela (códigos da API). */
+    destaquesFreela: {
+      pontual: 'Pontual',
+      organizado: 'Organizado',
+      rapido: 'Rápido',
+      educado: 'Educado',
+      proativo: 'Proativo',
+    },
+    /** Destaques de quem é avaliado como contratante (códigos da API). */
+    destaquesContratante: {
+      pagamento_em_dia: 'Pagamento em dia',
+      ambiente_organizado: 'Ambiente organizado',
+      instrucoes_claras: 'Instruções claras',
+      respeitoso: 'Respeitoso',
+      pontual: 'Pontual',
+    },
+    comentario: 'Deixe seu comentário (opcional)',
+    favoritar: 'Favoritar para a próxima demanda',
+    favoritarTexto: 'Essa pessoa entra na sua equipe favorita.',
+    enviar: 'Enviar avaliação',
+    enviando: 'Enviando…',
+    escolhaNota: 'Escolha uma nota',
+    enviada: 'Avaliação enviada.',
+    enviadaSemFavorito:
+      'Avaliação enviada, mas não foi possível favoritar. Você pode favoritar no perfil.',
+    jaAvaliado: 'Você já avaliou este trampo',
+    semProfissional: 'Esta demanda foi encerrada sem profissional contratado.',
+    avaliar: 'Avaliar',
+    avaliarProfissional: 'Avaliar profissional',
+    /** Rótulo falado dos botões "Avaliar" dos cartões. */
+    avaliarDe: (titulo: string): string => `Avaliar ${titulo}`,
+    /**
+     * Selo "Avaliado com N ★": o texto e a estrela vão separados, para a
+     * estrela nunca cair sozinha na linha de baixo (F2, etapa 12).
+     */
+    avaliadoComNota: (n: number): string => `Avaliado com ${n}`,
+    estrela: '★',
+    avaliadoComFalado: (n: number): string =>
+      `Avaliado com ${n} ${plural(n, 'estrela', 'estrelas')}`,
+    semConexaoMotivo: 'Sem conexão. Conecte-se para enviar a avaliação.',
+  },
+  avaliacoes: {
+    titulo: 'Avaliações',
+    resumo: (media: string, total: number): string =>
+      `${media} (${total} ${plural(total, 'avaliação', 'avaliações')})`,
+    recebidas: (n: number): string =>
+      `${n} ${plural(n, 'avaliação recebida', 'avaliações recebidas')}`,
+    semAvaliacoes: 'Ainda sem avaliações',
+    semAvaliacoesTexto: 'As avaliações aparecem aqui depois dos trampos.',
+    recebidasTitulo: 'Avaliações recebidas',
+    destaquesRotulo: 'Destaques',
+    comentarioDe: (autor: string): string => `Comentário de ${autor}`,
+  },
+  favoritos: {
+    favoritar: (nome: string): string => `Favoritar ${nome}`,
+    favoritado: 'Na sua equipe favorita.',
+    erro: 'Não foi possível atualizar a equipe favorita. Tente de novo.',
+    /** 404 do `PUT /favoritos`: sem vínculo com a pessoa. */
+    semVinculo: 'Só dá para favoritar quem já trabalhou ou conversou com você.',
   },
   minhasCandidaturas: {
     titulo: 'Minhas candidaturas',
@@ -351,47 +644,47 @@ export const textos = {
     semConexaoParaCarregarMais: 'Sem conexão. Conecte-se para carregar mais.',
     maisCarregados: (k: number, tipo: 'trampo' | 'servico'): string =>
       tipo === 'trampo'
-        ? `${k} ${k === 1 ? 'trampo' : 'trampos'} a mais ${k === 1 ? 'carregado' : 'carregados'}.`
+        ? `${k} ${k === 1 ? 'demanda' : 'demandas'} a mais ${k === 1 ? 'carregada' : 'carregadas'}.`
         : `${k} ${k === 1 ? 'serviço' : 'serviços'} a mais ${k === 1 ? 'carregado' : 'carregados'}.`,
     fimDaLista: (n: number, tipo: 'trampo' | 'servico'): string =>
-      `Isso é tudo: ${n} ${tipo === 'trampo' ? 'trampos' : 'serviços'}.`,
+      `Isso é tudo: ${n} ${tipo === 'trampo' ? 'demandas' : 'serviços'}.`,
   },
   anuncio: {
     maisOpcoes: (titulo: string): string => `Mais opções de ${titulo}`,
     folhaTitulo: (titulo: string): string => `Opções de ${titulo}`,
     editar: 'Editar',
-    encerrarTrampo: 'Encerrar trampo',
-    excluirTrampo: 'Excluir trampo',
+    encerrarTrampo: 'Encerrar demanda',
+    excluirTrampo: 'Excluir demanda',
     excluirServico: 'Excluir serviço',
     // Motivos das ações desabilitadas.
     motivoEditarComCandidaturas:
-      'Não dá para editar um trampo que já recebeu candidaturas.',
-    motivoEditarEmAndamento: 'Não dá para editar um trampo que já começou.',
-    motivoEditarEncerrado: 'Não dá para editar um trampo encerrado.',
-    motivoExcluirNaoAberto: 'Só trampo aberto pode ser excluído.',
+      'Não dá para editar uma demanda que já recebeu candidaturas.',
+    motivoEditarEmAndamento: 'Não dá para editar uma demanda que já começou.',
+    motivoEditarEncerrado: 'Não dá para editar uma demanda encerrada.',
+    motivoExcluirNaoAberto: 'Só demanda aberta pode ser excluída.',
     motivoSemConexao: 'Sem conexão. Conecte-se para continuar.',
     // Encerrar (uma mensagem por status; encerrado não volta a abrir).
-    encerrarTitulo: 'Encerrar este trampo?',
+    encerrarTitulo: 'Encerrar esta demanda?',
     encerrarTextoAberto:
-      'Ele sai da busca e deixa de receber candidaturas. As candidaturas pendentes são recusadas e as conversas continuam. Isso não pode ser desfeito.',
+      'Ela sai da busca e deixa de receber candidaturas. As candidaturas pendentes são recusadas e as conversas continuam. Isso não pode ser desfeito.',
     encerrarTextoEmAndamento:
-      'Ele é dado como encerrado. As conversas continuam. Isso não pode ser desfeito.',
-    encerrarConfirmar: 'Encerrar trampo',
+      'Ela é dada como encerrada. As conversas continuam. Isso não pode ser desfeito.',
+    encerrarConfirmar: 'Encerrar demanda',
     encerrando: 'Encerrando…',
     // Excluir.
-    excluirTrampoTitulo: 'Excluir este trampo?',
+    excluirTrampoTitulo: 'Excluir esta demanda?',
     excluirTrampoTexto: (candidaturas: number): string =>
       candidaturas > 0
-        ? `Ele some da busca e ${plural(candidaturas, 'a candidatura recebida também', `as ${candidaturas} candidaturas recebidas também`)}. As conversas continuam. Isso não pode ser desfeito.`
-        : 'Ele some da busca. Isso não pode ser desfeito.',
+        ? `Ela some da busca e ${plural(candidaturas, 'a candidatura recebida também', `as ${candidaturas} candidaturas recebidas também`)}. As conversas continuam. Isso não pode ser desfeito.`
+        : 'Ela some da busca. Isso não pode ser desfeito.',
     excluirServicoTitulo: 'Excluir este serviço?',
     excluirServicoTexto:
       'Este serviço some da busca. Isso não pode ser desfeito.',
     excluindo: 'Excluindo…',
     cancelar: 'Cancelar',
     // Resultados.
-    trampoEncerrado: 'Trampo encerrado.',
-    trampoExcluido: 'Trampo excluído.',
+    trampoEncerrado: 'Demanda encerrada.',
+    trampoExcluido: 'Demanda excluída.',
     servicoExcluido: 'Serviço excluído.',
     jaNaoExiste: 'Este anúncio já não existe.',
     folhaAtualizada:
@@ -400,7 +693,7 @@ export const textos = {
     erroAoEncerrar: 'Não foi possível encerrar. Tente de novo.',
     erroAoExcluir: 'Não foi possível excluir. Tente de novo.',
     // Edição.
-    tituloEditarTrampo: 'Editar trampo',
+    tituloEditarTrampo: 'Editar demanda',
     tituloEditarServico: 'Editar serviço',
     salvarAlteracoes: 'Salvar alterações',
     salvando: 'Salvando…',
@@ -410,7 +703,7 @@ export const textos = {
       'Este anúncio foi alterado em outro lugar. Veja a versão atual; o que você mudou fica mantido. Salvar sem ver a versão atual não vai funcionar.',
     verVersaoAtual: 'Ver versão atual',
     dispensarConflito: 'Fechar aviso',
-    naoEditavel: 'Este trampo não pode mais ser editado.',
+    naoEditavel: 'Esta demanda não pode mais ser editada.',
     erroAoCarregar: 'Não foi possível carregar o anúncio.',
     descartarTitulo: 'Descartar alterações?',
     descartarTexto: 'O que você mudou nesta tela será perdido.',
@@ -486,6 +779,8 @@ export const textos = {
       'Suas candidaturas.',
       'As mensagens que você enviou.',
     ],
+    /** Item a mais na lista, só para a conta que entra com Google (CA104). */
+    itemGoogle: 'O identificador da sua conta do Google.',
     formato:
       'O arquivo é em JSON, um formato de texto que outros programas leem.',
     aviso:
@@ -579,6 +874,28 @@ export const textos = {
       'Você só pode conversar com quem tem uma candidatura ou contratação com você.',
     conversa_consigo_mesmo:
       'Este anúncio é seu. Não dá para conversar com você mesmo.',
+    // V2b: avaliações e equipe favorita.
+    avaliacao_ja_feita: 'Você já avaliou este trampo.',
+    trampo_nao_encerrado:
+      'Só dá para avaliar depois que o trampo for encerrado.',
+    favorito_invalido: 'Não dá para favoritar você mesmo.',
+    limite_de_favoritos:
+      'Sua equipe favorita chegou a 200 pessoas. Tire alguém para adicionar outra.',
+    // Login com Google (D78, CA99 a CA106). Cancelar a escolha de conta não tem texto.
+    token_google_invalido:
+      'Não foi possível confirmar sua conta do Google. Tente de novo.',
+    email_nao_verificado:
+      'O e-mail desta conta do Google ainda não foi confirmado. Confirme o e-mail no Google ou use outra conta.',
+    email_com_senha:
+      'Este e-mail já tem conta com senha. Entre com e-mail e senha.',
+    google_nao_confere:
+      'Não foi possível confirmar com esta conta do Google. Confirme de novo, com a conta com que você entra no app.',
+    google_indisponivel:
+      'O Google não respondeu agora. Tente de novo em instantes.',
+    google_nao_configurado:
+      'O acesso com Google está fora do ar no momento. Tente de novo mais tarde.',
+    sem_play_services:
+      'Entrar com Google precisa do Google Play, que este aparelho não tem. Use seu e-mail e senha.',
   },
 } as const;
 

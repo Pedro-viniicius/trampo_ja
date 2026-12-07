@@ -7,6 +7,7 @@ import {
   carregarConfig,
   ErroDeConfiguracao,
   ehBancoLocal,
+  lerGoogleClientIds,
   lerPorta,
   lerTrustProxy,
   lerUrlDoBanco,
@@ -33,6 +34,7 @@ describe('carregarConfig', () => {
       databaseUrl: URL_DEV,
       porta: 8080,
       trustProxy: false,
+      googleClientIds: [],
     });
   });
 
@@ -184,6 +186,53 @@ describe('lerTrustProxy (S1)', () => {
       carregarConfig({ DATABASE_URL: URL_DEV, TRUST_PROXY: '127.0.0.1' })
         .trustProxy,
     ).toBe('127.0.0.1');
+  });
+});
+
+describe('lerGoogleClientIds (CA106)', () => {
+  const WEB = '123456789012-abc123def456.apps.googleusercontent.com';
+  const IOS = '123456789012-zz9yy8xx7.apps.googleusercontent.com';
+
+  it.each([undefined, '', '   '])(
+    'sem valor (%j), o login com Google fica desligado (lista vazia)',
+    (valor) => {
+      expect(lerGoogleClientIds({ GOOGLE_CLIENT_IDS: valor })).toEqual([]);
+    },
+  );
+
+  it('lê os IDs Web e iOS separados por vírgula, aparando e sem repetir', () => {
+    expect(
+      lerGoogleClientIds({ GOOGLE_CLIENT_IDS: ` ${WEB} ,${IOS},${WEB}` }),
+    ).toEqual([WEB, IOS]);
+  });
+
+  it.each([
+    'qualquer-coisa',
+    '123456789012-ABC.apps.googleusercontent.com',
+    '123456789012-abc.apps.googleusercontent.com.evil.com',
+    'abc-123.apps.googleusercontent.com',
+    '123456789012-abc.apps.googleusercontent.co',
+    `123456789012-abc.apps.googleusercontent.com,`,
+    '123456789012-abc_def.apps.googleusercontent.com',
+    '*',
+  ])('recusa %j citando só o nome da variável', (valor) => {
+    const erro = capturar(() =>
+      lerGoogleClientIds({ GOOGLE_CLIENT_IDS: valor }),
+    );
+    expect(erro.variavel).toBe('GOOGLE_CLIENT_IDS');
+    expect(erro.message).not.toContain(valor);
+  });
+
+  it('carregarConfig repassa os IDs e derruba a partida com formato inválido', () => {
+    expect(
+      carregarConfig({ DATABASE_URL: URL_DEV, GOOGLE_CLIENT_IDS: WEB })
+        .googleClientIds,
+    ).toEqual([WEB]);
+    expect(
+      capturar(() =>
+        carregarConfig({ DATABASE_URL: URL_DEV, GOOGLE_CLIENT_IDS: 'x' }),
+      ).variavel,
+    ).toBe('GOOGLE_CLIENT_IDS');
   });
 });
 

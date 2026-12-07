@@ -14,9 +14,11 @@ import {
   FRESCOR_DA_LISTA_MS,
   INTERVALO_DA_LISTA_MS,
 } from '../../estado/consultas/conversas';
+import type { Modo } from '../../estado/modo';
 import { textos } from '../../textos/pt-BR';
 import { criarFetchFalso, type FetchFalso } from '../fetch-falso';
 import {
+  abasDeStub,
   type MapaDeRotas,
   type RotasRenderizadas,
   renderizarRotas,
@@ -84,11 +86,9 @@ function stub(rotulo: string) {
 const ROTAS: MapaDeRotas = {
   '(app)/_layout': LayoutDaAreaAutenticada,
   '(app)/(abas)/_layout': LayoutDasAbas,
+  ...abasDeStub(),
   '(app)/(abas)/index': stub('stub: início'),
-  '(app)/(abas)/buscar': stub('stub: buscar'),
-  '(app)/(abas)/publicar': stub('stub: publicar'),
   '(app)/(abas)/conversas': RotaDasConversas,
-  '(app)/(abas)/perfil': stub('stub: perfil'),
   '(app)/conversas/[id]': RotaDaConversa,
 };
 
@@ -106,11 +106,13 @@ function criarFake(): FetchFalso {
 async function abrir(
   url = '/conversas',
   fetch = criarFake(),
+  modo: Modo | null = null,
 ): Promise<RotasRenderizadas> {
   return renderizarRotas(ROTAS, {
     initialUrl: url,
     fetch,
     armazenamento: criarArmazenamentoEmMemoria(TOKEN_DE_TESTE),
+    modo,
   });
 }
 
@@ -205,15 +207,15 @@ afterEach(async () => {
 // --- Testes ---
 
 describe('aba Conversas (CA16)', () => {
-  it('fica entre Publicar e Perfil, e abrir o app não busca as conversas', async () => {
+  it('fica entre Meus trampos e Perfil (freela), e abrir o app não busca as conversas', async () => {
     const fetch = criarFake();
     await abrir('/', fetch);
     await screen.findByText('stub: início');
 
+    // CA76: as abas do freela (modo padrão), sem Publicar.
     const nomes: string[] = [
       textos.abas.inicio,
-      textos.abas.buscar,
-      textos.abas.publicar,
+      textos.abas.meusTrampos,
       textos.abas.conversas,
       textos.abas.perfil,
     ];
@@ -235,6 +237,32 @@ describe('aba Conversas (CA16)', () => {
     expect(buscasDaLista(fetch)[0]?.cabecalhos.authorization).toBe(
       `Bearer ${TOKEN_DE_TESTE}`,
     );
+  });
+});
+
+describe('subtítulo da aba pelo modo (R3)', () => {
+  it.each([
+    ['freela', textos.conversas.subtituloFreela],
+    ['contratante', textos.conversas.subtituloContratante],
+  ] as const)('modo %s: "%s"', async (modo, subtitulo) => {
+    await abrir('/conversas', criarFake(), modo);
+
+    expect(await screen.findByText(subtitulo)).toBeOnTheScreen();
+    expect(
+      screen.queryByText(
+        modo === 'freela'
+          ? textos.conversas.subtituloContratante
+          : textos.conversas.subtituloFreela,
+      ),
+    ).toBeNull();
+  });
+
+  it('sem modo gravado abre em freela e o subtítulo é o do freela', async () => {
+    await abrir('/conversas');
+
+    expect(
+      await screen.findByText(textos.conversas.subtituloFreela),
+    ).toBeOnTheScreen();
   });
 });
 

@@ -1,6 +1,6 @@
 import { criarFetchFalso, type FetchFalso } from '../testes/fetch-falso';
 import { type ClienteHttp, criarCliente } from './cliente';
-import { excluirConta, exportarDados, sair } from './contas';
+import { entrarComGoogle, excluirConta, exportarDados, sair } from './contas';
 import { ErroDaApi, ErroDeRede } from './erros';
 import type { DadosExportados } from './tipos';
 
@@ -11,6 +11,8 @@ const TOKEN = 'token-da-sessao';
 const SENHA = 'Sentinela-senha-digitada';
 /** Senha com caracteres que mudariam a URL ou o JSON se fossem crus. */
 const SENHA_ESPECIAL = 'Sentinela "aspas" & ?x=1 #frag ção/..';
+/** Sentinela do ID token do Google: nunca vai para erro nem URL (CA104). */
+const ID_TOKEN = 'Sentinela-id-token-google';
 /** Sentinelas do conteúdo exportado: nunca podem ir para um erro (CA24). */
 const EMAIL_EXPORTADO = 'sentinela-email@exemplo.test';
 const TEXTO_EXPORTADO = 'Sentinela-texto-exportado';
@@ -190,7 +192,9 @@ describe('excluirConta (CA17)', () => {
     const { cliente, falso, aoExpirar } = montar();
     falso.responder('POST /contas/eu/exclusao', { status: 204 });
 
-    await expect(excluirConta(cliente, SENHA)).resolves.toBeUndefined();
+    await expect(
+      excluirConta(cliente, { senha: SENHA }),
+    ).resolves.toBeUndefined();
 
     const requisicao = falso.ultima();
     expect(requisicao.metodo).toBe('POST');
@@ -209,7 +213,7 @@ describe('exportarDados (CA19)', () => {
     const { cliente, falso, aoExpirar } = montar();
     falso.responder('POST /contas/eu/exportacao', { corpo: EXPORTACAO });
 
-    const dados = await exportarDados(cliente, SENHA);
+    const dados = await exportarDados(cliente, { senha: SENHA });
 
     expect(dados).toEqual(EXPORTACAO);
     const requisicao = falso.ultima();
@@ -243,7 +247,7 @@ describe('exportarDados (CA19)', () => {
       const { cliente, falso, aoExpirar } = montar();
       falso.responder('POST /contas/eu/exportacao', resposta);
 
-      const erro = await capturar(exportarDados(cliente, SENHA));
+      const erro = await capturar(exportarDados(cliente, { senha: SENHA }));
 
       expect(erro).toBeInstanceOf(ErroDaApi);
       expect(erro).toMatchObject({ status: 200, codigo: 'interno' });
@@ -263,7 +267,7 @@ describe.each([
     const { cliente, falso, aoExpirar } = montar();
     falso.responder(rota, { status: 403, corpo: { erro: 'senha_incorreta' } });
 
-    const erro = await capturar(chamar(cliente, SENHA));
+    const erro = await capturar(chamar(cliente, { senha: SENHA }));
 
     expect(erro).toBeInstanceOf(ErroDaApi);
     expect(erro).toMatchObject({ status: 403, codigo: 'senha_incorreta' });
@@ -278,7 +282,7 @@ describe.each([
       corpo: { erro: 'muitas_requisicoes' },
     });
 
-    const erro = await capturar(chamar(cliente, SENHA));
+    const erro = await capturar(chamar(cliente, { senha: SENHA }));
 
     expect(erro).toBeInstanceOf(ErroDaApi);
     expect(erro).toMatchObject({ status: 429, codigo: 'muitas_requisicoes' });
@@ -290,7 +294,7 @@ describe.each([
     const { cliente, falso, aoExpirar } = montar();
     falso.responder(rota, { status: 401, corpo: { erro: 'nao_autenticado' } });
 
-    const erro = await capturar(chamar(cliente, SENHA));
+    const erro = await capturar(chamar(cliente, { senha: SENHA }));
 
     expect(erro).toBeInstanceOf(ErroDaApi);
     expect(erro).toMatchObject({ status: 401, codigo: 'sessao_expirada' });
@@ -310,7 +314,7 @@ describe.each([
       },
     });
 
-    const erro = await capturar(chamar(cliente, SENHA));
+    const erro = await capturar(chamar(cliente, { senha: SENHA }));
 
     expect(erro).toMatchObject({
       status: 400,
@@ -325,7 +329,7 @@ describe.each([
     const { cliente, falso } = montar();
     falso.responder(rota, { falhaDeRede: true });
 
-    const erro = await capturar(chamar(cliente, SENHA));
+    const erro = await capturar(chamar(cliente, { senha: SENHA }));
 
     expect(erro).toBeInstanceOf(ErroDeRede);
     esperarSemSentinela(erro, [SENHA]);
@@ -338,7 +342,7 @@ describe.each([
       corpo: { erro: 'senha_incorreta' },
     });
 
-    const erro = await capturar(chamar(cliente, SENHA_ESPECIAL));
+    const erro = await capturar(chamar(cliente, { senha: SENHA_ESPECIAL }));
 
     const requisicao = falso.ultima();
     expect(requisicao.corpo).toEqual({ senha: SENHA_ESPECIAL });
@@ -347,5 +351,178 @@ describe.each([
     expect(requisicao.url).not.toContain('Sentinela');
     expect(JSON.stringify(requisicao.cabecalhos)).not.toContain('Sentinela');
     esperarSemSentinela(erro, [SENHA_ESPECIAL, 'Sentinela']);
+  });
+});
+
+describe('entrarComGoogle (CA99, CA100)', () => {
+  it('faz POST /sessoes/google sem token, só com {idToken}, e devolve a sessão', async () => {
+    const { cliente, falso, aoExpirar } = montar();
+    falso.responder('POST /sessoes/google', {
+      status: 200,
+      corpo: { token: 'sessao-google' },
+    });
+
+    await expect(
+      entrarComGoogle(cliente, { idToken: ID_TOKEN }),
+    ).resolves.toEqual({ token: 'sessao-google' });
+
+    const requisicao = falso.ultima();
+    expect(requisicao.metodo).toBe('POST');
+    expect(requisicao.url).toBe(`${URL_BASE}/sessoes/google`);
+    expect(requisicao.corpo).toEqual({ idToken: ID_TOKEN });
+    expect(Object.keys(requisicao.corpo as object)).toEqual(['idToken']);
+    expect(requisicao.cabecalhos).not.toHaveProperty('authorization');
+    expect(requisicao.query).toEqual({});
+    expect(aoExpirar).not.toHaveBeenCalled();
+  });
+
+  it('o reenvio com aceite leva aceiteDosTermos: true e recebe o 201', async () => {
+    const { cliente, falso } = montar();
+    falso.responder('POST /sessoes/google', {
+      status: 201,
+      corpo: { token: 'conta-nova' },
+    });
+
+    await expect(
+      entrarComGoogle(cliente, { idToken: ID_TOKEN, aceiteDosTermos: true }),
+    ).resolves.toEqual({ token: 'conta-nova' });
+    expect(falso.ultima().corpo).toEqual({
+      idToken: ID_TOKEN,
+      aceiteDosTermos: true,
+    });
+  });
+
+  it('aceiteDosTermos falso não vai no corpo, e campos a mais nunca vão', async () => {
+    const { cliente, falso } = montar();
+    falso.responder('POST /sessoes/google', { corpo: { token: 't' } });
+
+    await entrarComGoogle(cliente, {
+      idToken: ID_TOKEN,
+      aceiteDosTermos: false,
+      email: 'sentinela@exemplo.test',
+      sub: 'sentinela-sub',
+    } as Parameters<typeof entrarComGoogle>[1]);
+
+    expect(falso.ultima().corpo).toEqual({ idToken: ID_TOKEN });
+  });
+
+  it.each([
+    [401, 'token_google_invalido'],
+    [403, 'email_nao_verificado'],
+    [409, 'aceite_obrigatorio'],
+    [409, 'email_em_uso'],
+    [503, 'google_indisponivel'],
+    [503, 'google_nao_configurado'],
+  ])(
+    '%i %s sobe como ErroDaApi, sem expirar sessão e sem o ID token',
+    async (status, codigo) => {
+      const { cliente, falso, aoExpirar } = montar();
+      falso.responder('POST /sessoes/google', {
+        status,
+        corpo: { erro: codigo, idToken: ID_TOKEN },
+      });
+
+      const erro = await capturar(
+        entrarComGoogle(cliente, { idToken: ID_TOKEN }),
+      );
+
+      expect(erro).toBeInstanceOf(ErroDaApi);
+      expect(erro).toMatchObject({ status, codigo });
+      expect(aoExpirar).not.toHaveBeenCalled();
+      esperarSemSentinela(erro, [ID_TOKEN]);
+    },
+  );
+
+  it('429 sobe como muitas_requisicoes, e a falha de rede como ErroDeRede, sem o ID token', async () => {
+    const limite = montar();
+    limite.falso.responder('POST /sessoes/google', {
+      status: 429,
+      corpo: { erro: 'muitas_requisicoes' },
+    });
+    const erro429 = await capturar(
+      entrarComGoogle(limite.cliente, { idToken: ID_TOKEN }),
+    );
+    expect(erro429).toMatchObject({
+      status: 429,
+      codigo: 'muitas_requisicoes',
+    });
+    esperarSemSentinela(erro429, [ID_TOKEN]);
+
+    const rede = montar();
+    rede.falso.responder('POST /sessoes/google', { falhaDeRede: true });
+    const erroDeRede = await capturar(
+      entrarComGoogle(rede.cliente, { idToken: ID_TOKEN }),
+    );
+    expect(erroDeRede).toBeInstanceOf(ErroDeRede);
+    esperarSemSentinela(erroDeRede, [ID_TOKEN]);
+  });
+});
+
+describe.each([
+  ['excluirConta', '/contas/eu/exclusao', excluirConta],
+  ['exportarDados', '/contas/eu/exportacao', exportarDados],
+] as const)('%s com Google (CA103, CA104)', (_nome, caminho, chamar) => {
+  const rota = `POST ${caminho}`;
+
+  it('leva só {idTokenGoogle} no corpo, com o token da sessão, e nunca na URL', async () => {
+    const { cliente, falso } = montar();
+    falso.responder(rota, {
+      status: 403,
+      corpo: { erro: 'google_nao_confere' },
+    });
+
+    await capturar(chamar(cliente, { idTokenGoogle: ID_TOKEN }));
+
+    const requisicao = falso.ultima();
+    expect(requisicao.corpo).toEqual({ idTokenGoogle: ID_TOKEN });
+    expect(Object.keys(requisicao.corpo as object)).toEqual(['idTokenGoogle']);
+    expect(requisicao.cabecalhos.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(requisicao.url).toBe(`${URL_BASE}${caminho}`);
+    expect(requisicao.query).toEqual({});
+  });
+
+  it('nunca manda os dois meios: um objeto com senha e idTokenGoogle vai só com o Google', async () => {
+    const { cliente, falso } = montar();
+    falso.responder(rota, {
+      status: 403,
+      corpo: { erro: 'google_nao_confere' },
+    });
+
+    await capturar(
+      chamar(cliente, { idTokenGoogle: ID_TOKEN, senha: SENHA } as {
+        idTokenGoogle: string;
+      }),
+    );
+
+    expect(falso.ultima().corpo).toEqual({ idTokenGoogle: ID_TOKEN });
+  });
+
+  it('403 google_nao_confere não expira a sessão e não leva o ID token', async () => {
+    const { cliente, falso, aoExpirar } = montar();
+    falso.responder(rota, {
+      status: 403,
+      corpo: { erro: 'google_nao_confere' },
+    });
+
+    const erro = await capturar(chamar(cliente, { idTokenGoogle: ID_TOKEN }));
+
+    expect(erro).toBeInstanceOf(ErroDaApi);
+    expect(erro).toMatchObject({ status: 403, codigo: 'google_nao_confere' });
+    expect(aoExpirar).not.toHaveBeenCalled();
+    esperarSemSentinela(erro, [ID_TOKEN]);
+  });
+
+  it('503 google_indisponivel sobe como ErroDaApi, sem o ID token', async () => {
+    const { cliente, falso, aoExpirar } = montar();
+    falso.responder(rota, {
+      status: 503,
+      corpo: { erro: 'google_indisponivel' },
+    });
+
+    const erro = await capturar(chamar(cliente, { idTokenGoogle: ID_TOKEN }));
+
+    expect(erro).toMatchObject({ status: 503, codigo: 'google_indisponivel' });
+    expect(aoExpirar).not.toHaveBeenCalled();
+    esperarSemSentinela(erro, [ID_TOKEN]);
   });
 });

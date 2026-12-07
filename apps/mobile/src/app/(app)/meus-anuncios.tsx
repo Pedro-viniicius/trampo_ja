@@ -1,16 +1,23 @@
 import type { QueryKey } from '@tanstack/react-query';
-import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  Redirect,
+  useIsFocused,
+  useLocalSearchParams,
+  useRouter,
+} from 'expo-router';
 import type { Categoria, Servico, Trampo } from '../../api/tipos';
 import {
   type AnuncioDaFolha,
   useAcoesDoAnuncio,
 } from '../../estado/acoes-do-anuncio';
+import { notaDada } from '../../estado/avaliacoes-para-exibir';
 import { useAvisoDeRetorno } from '../../estado/aviso-de-retorno';
 import { useConexao } from '../../estado/conexao';
 import {
   useMeusServicos,
   useMeusTrampos,
 } from '../../estado/consultas/anuncios';
+import { useAvaliacoesFeitas } from '../../estado/consultas/avaliacoes';
 import { useCategorias } from '../../estado/consultas/busca';
 import { chaves } from '../../estado/consultas/chaves';
 import { mensagemDoErro } from '../../estado/erros';
@@ -33,20 +40,21 @@ function maisRecentesPrimeiro<T extends Trampo | Servico>(
   );
 }
 
-/** Qualquer valor que não seja `servico` (ausente, repetido, outro) é `trampo`. */
-function lerTipo(valor: string | string[] | undefined): TipoDeAnuncio {
-  return valor === 'servico' ? 'servico' : 'trampo';
-}
-
+/**
+ * Meus serviços (`?tipo=servico`). Meus trampos virou a aba Demandas
+ * (CA77, CA79): qualquer outro valor (ausente, `trampo`, repetido, outro)
+ * leva até ela.
+ */
 export default function RotaDosMeusAnuncios() {
-  const { tipo: tipoDaUrl } = useLocalSearchParams<{ tipo?: string }>();
-  const tipo = lerTipo(tipoDaUrl);
-  return tipo === 'servico' ? <MeusServicos /> : <MeusTrampos />;
+  const { tipo } = useLocalSearchParams<{ tipo?: string }>();
+  return tipo === 'servico' ? <MeusServicos /> : <Redirect href="/demandas" />;
 }
 
 /** Contêiner comum: cada tipo só chama o próprio hook (uma requisição só). */
 function useAcoes(tipo: TipoDeAnuncio) {
   const router = useRouter();
+  // Toque duplo em "Ver candidatos" ou "Editar" não empilha duas telas.
+  const navegarUmaVez = useNavegarUmaVez();
   const { online } = useConexao();
   const { categorias } = useCategorias();
   return {
@@ -67,6 +75,23 @@ function useAcoes(tipo: TipoDeAnuncio) {
       ),
     publicar: () =>
       router.push(tipo === 'trampo' ? '/trampos/novo' : '/servicos/novo'),
+    // Cartão de demanda (D64): só a aba Demandas passa estes dois.
+    verCandidatos: (item: MeuAnuncioParaExibir) =>
+      navegarUmaVez({
+        pathname: '/candidaturas/[trampoId]',
+        params: { trampoId: item.id },
+      }),
+    editar: (item: MeuAnuncioParaExibir) =>
+      navegarUmaVez({
+        pathname: '/trampos/editar/[id]',
+        params: { id: item.id },
+      }),
+    // "Avaliar profissional" (CA96): só a aba Demandas passa este.
+    avaliar: (item: MeuAnuncioParaExibir) =>
+      navegarUmaVez({
+        pathname: '/avaliar/[trampoId]',
+        params: { trampoId: item.id, papel: 'freela' },
+      }),
   };
 }
 
@@ -124,7 +149,15 @@ function paraExibir(
   );
 }
 
-function MeusTrampos() {
+/**
+ * Aba Demandas do contratante (CA79): os trampos de `/trampos/meus` nas
+ * abas Abertas, Em andamento e Encerradas, que filtram as páginas já
+ * carregadas pelo `status`. O "+" abre `/trampos/novo`. Em Encerradas, o
+ * "Avaliar profissional" (CA96) só vale para o trampo que recebeu candidatura
+ * e só depois que `GET /avaliacoes/feitas` (um pedido para a lista) cobriu os
+ * encerrados: antes disso a tela não sabe se a conta já avaliou.
+ */
+export function MeusTrampos() {
   const acoes = useAcoes('trampo');
   const consulta = useMeusTrampos();
   const opcoes = useMaisOpcoes((id) => {
@@ -141,22 +174,48 @@ function MeusTrampos() {
           }),
         };
   }, chaves.meusTrampos());
+  // CA96: encerrado sem candidatura nenhuma não tem a quem avaliar.
+  const avaliaveis = new Set(
+    (consulta.trampos ?? [])
+      .filter(
+        (trampo) =>
+          trampo.status === 'encerrado' && trampo.candidaturasRecebidas !== 0,
+      )
+      .map((trampo) => trampo.id),
+  );
+  const avaliacoes = useAvaliacoesFeitas([...avaliaveis]);
   const lista = estadoDeConsulta(
     {
       dados: consulta.trampos,
       erro: consulta.erro,
       recarregar: consulta.recarregar,
     },
-    (trampos) => paraExibir(trampos, acoes.categorias),
+    (trampos) =>
+      maisRecentesPrimeiro(trampos).map(
+        (trampo): MeuAnuncioParaExibir => ({
+          ...meuAnuncioParaExibir(trampo, acoes.categorias),
+          ...(trampo.candidaturasRecebidas !== undefined && {
+            interessados: trampo.candidaturasRecebidas,
+          }),
+          notaDada: notaDada(
+            avaliaveis.has(trampo.id),
+            avaliacoes.feitas.get(trampo.id),
+            avaliacoes.completa,
+          ),
+        }),
+      ),
   );
   return (
     <MeusAnuncios
       tipo="trampo"
+      segmentada
       lista={lista}
       semConexao={!acoes.online}
       onAbrirItem={acoes.abrir}
       onPublicar={acoes.publicar}
-      onVoltar={acoes.voltar}
+      onVerCandidatos={acoes.verCandidatos}
+      onEditar={acoes.editar}
+      onAvaliar={acoes.avaliar}
       folha={opcoes.folha}
       onMaisOpcoes={opcoes.onMaisOpcoes}
       toast={opcoes.toast}

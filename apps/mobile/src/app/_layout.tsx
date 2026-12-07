@@ -1,7 +1,8 @@
-import { Stack, useRouter } from 'expo-router';
+import { useFonts } from 'expo-font';
+import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { FaixaSemConexao } from '../componentes/FaixaSemConexao';
@@ -13,8 +14,10 @@ import {
 } from '../estado/cliente-de-consultas';
 import { useConexao } from '../estado/conexao';
 import { limparExportacoesAntigas } from '../estado/exportacao';
+import { criarArmazenamentoDoModoSeguro } from '../estado/modo';
 import { Provedores } from '../estado/provedores';
 import { useSessao } from '../estado/sessao';
+import { FONTES } from '../tema/fontes';
 
 // A splash fica até a sessão saber se há token (ver `NavegacaoRaiz`). Chamada
 // fora do componente, como pede o expo-splash-screen; falhar só a esconde antes.
@@ -32,9 +35,10 @@ export function NavegacaoRaiz() {
   const router = useRouter();
   // Sem sessão, uma rota de `(app)` leva à Entrada (a âncora de `(publico)`);
   // se já houve sessão neste uso do app (401 ou sair), leva ao login, onde
-  // aparece o aviso de sessão expirada (CA14). O `Stack.Protected` do SDK 57
-  // não tem `redirectTo`: o destino do login é navegado aqui, por cima da
-  // Entrada, para o "Voltar" do login continuar levando a ela.
+  // aparece o aviso de sessão expirada (CA14). Quem leva é o `redirectTo` do
+  // `Stack.Protected` (SDK 58): no 58, a tela protegida focada redireciona
+  // sozinha e venceria um `navigate` feito aqui. O login entra por cima da
+  // Entrada, e o "Voltar" do login leva a ela.
   const [houveSessao, setHouveSessao] = useState(false);
   // A faixa ocupa a margem segura de cima; enquanto aparece, as telas recebem
   // `top: 0` para o `Cabecalho` não somar a margem de novo.
@@ -55,9 +59,18 @@ export function NavegacaoRaiz() {
     }
   }, [status]);
 
+  // Numa rota fora dos dois grupos (documentos legais), o `redirectTo` não
+  // age: o login é navegado aqui. Dentro de `(app)`, quem leva é o
+  // `redirectTo`; navegar também aqui disputaria com ele. Só na transição
+  // para "sem sessão": o grupo é lido nesse momento (ref), e abrir um
+  // documento depois, pela Entrada ou pelo Cadastro, não leva ao login.
+  const grupo = useSegments()[0];
+  const grupoRef = useRef(grupo);
+  grupoRef.current = grupo;
   const aoPerderASessao = status === 'anonimo' && houveSessao;
   useEffect(() => {
-    if (aoPerderASessao) {
+    const atual = grupoRef.current;
+    if (aoPerderASessao && atual !== '(app)' && atual !== '(publico)') {
       router.navigate('/entrar');
     }
   }, [aoPerderASessao, router]);
@@ -82,7 +95,10 @@ export function NavegacaoRaiz() {
             <Stack.Protected guard={status === 'anonimo'}>
               <Stack.Screen name="(publico)" />
             </Stack.Protected>
-            <Stack.Protected guard={status === 'autenticado'}>
+            <Stack.Protected
+              guard={status === 'autenticado'}
+              redirectTo={houveSessao ? '/entrar' : '/entrada'}
+            >
               <Stack.Screen name="(app)" />
             </Stack.Protected>
           </Stack>
@@ -96,17 +112,29 @@ export function NavegacaoRaiz() {
 export default function LayoutRaiz() {
   const [dependencias] = useState(() => ({
     armazenamento: criarArmazenamentoSeguro(),
+    armazenamentoDoModo: criarArmazenamentoDoModoSeguro(),
     queryClient: criarQueryClient(),
   }));
+
+  // As fontes carregam em tempo de execução (ADR-009). Enquanto carregam, nada
+  // é desenhado e a splash continua. Se falhar, o app abre com a fonte do
+  // sistema: nunca fica em tela branca (CA72), e `hideAsync` roda na
+  // `NavegacaoRaiz`, quando a sessão resolve.
+  const [fontesCarregadas, erroDeFontes] = useFonts(FONTES);
 
   // `onlineManager` (expo-network) e `focusManager` (AppState), uma vez.
   useEffect(() => ligarGerenciadores(), []);
   // Exportação que sobrou no cache se o app morreu com a folha aberta (S4).
   useEffect(() => limparExportacoesAntigas(), []);
 
+  if (!fontesCarregadas && !erroDeFontes) {
+    return null;
+  }
+
   return (
     <Provedores
       armazenamento={dependencias.armazenamento}
+      armazenamentoDoModo={dependencias.armazenamentoDoModo}
       queryClient={dependencias.queryClient}
     >
       <NavegacaoRaiz />

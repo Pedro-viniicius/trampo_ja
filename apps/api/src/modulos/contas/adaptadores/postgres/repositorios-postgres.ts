@@ -5,6 +5,10 @@ import {
   type ContagemDeTentativas,
   type ContaId,
   ErroDeEmailDuplicado,
+  ErroDeIdentidadeDuplicada,
+  type IdentidadeExterna,
+  type IdentidadeExternaDaConta,
+  type ProvedorDeIdentidade,
   type RepositorioDeContas,
   type RepositorioDeContasExcluidas,
   type RepositorioDeSessoes,
@@ -17,6 +21,8 @@ import type { TabelasDeContas } from './tabelas.js';
 // SQLSTATE de violação de unicidade e o nome da constraint (migração 0001).
 const VIOLACAO_DE_UNICIDADE = '23505';
 const CONSTRAINT_DO_EMAIL = 'contas_email_key';
+// PK de `identidades_externas` (migração 0010): a mesma identidade do provedor.
+const CONSTRAINT_DA_IDENTIDADE = 'identidades_externas_pkey';
 // SQLSTATE de violação de FK e o nome da FK de `tentativas_de_entrada` para
 // `contas` (migração 0008, nome dado pelo Postgres).
 const VIOLACAO_DE_FK = '23503';
@@ -34,15 +40,21 @@ function ehUuid(valor: unknown): valor is string {
 }
 
 /**
- * Erro do driver `pg` para e-mail repetido. Por pato (`code` e `constraint`),
- * como o logger compartilhado, para não depender da classe do driver.
+ * Erro do driver `pg` de unicidade na constraint dada. Por pato (`code` e
+ * `constraint`), como o logger compartilhado, para não depender da classe do
+ * driver.
  */
-function ehEmailDuplicado(erro: unknown): boolean {
+function ehUnicidadeViolada(erro: unknown, nome: string): boolean {
   if (typeof erro !== 'object' || erro === null) {
     return false;
   }
   const { code, constraint } = erro as { code?: unknown; constraint?: unknown };
-  return code === VIOLACAO_DE_UNICIDADE && constraint === CONSTRAINT_DO_EMAIL;
+  return code === VIOLACAO_DE_UNICIDADE && constraint === nome;
+}
+
+/** Erro do driver `pg` para e-mail repetido. */
+function ehEmailDuplicado(erro: unknown): boolean {
+  return ehUnicidadeViolada(erro, CONSTRAINT_DO_EMAIL);
 }
 
 /** Erro do driver `pg` para contador de uma conta que já não existe. */
@@ -148,6 +160,123 @@ export class RepositorioDeContasPostgres implements RepositorioDeContas {
       .limit(1)
       .executeTakeFirst();
     return linha !== undefined;
+  }
+
+  async buscarPorIdentidade(
+    provedor: ProvedorDeIdentidade,
+    sub: string,
+  ): Promise<Conta | null> {
+    const linha = await this.#db
+      .selectFrom('identidades_externas')
+      .innerJoin('contas', 'contas.id', 'identidades_externas.conta_id')
+      .select([
+        'contas.id',
+        'contas.email',
+        'contas.senha_hash',
+        'contas.criada_em',
+      ])
+      .where('identidades_externas.provedor', '=', provedor)
+      .where('identidades_externas.sub', '=', sub)
+      .executeTakeFirst();
+    if (!linha) {
+      return null;
+    }
+    return Conta.reconstituir({
+      id: linha.id,
+      // Gravado já normalizado por `Email.criar`: lido sem revalidar (S6).
+      email: Email.reconstituir(linha.email),
+      senhaHash: linha.senha_hash,
+      criadaEm: linha.criada_em,
+    });
+  }
+
+  /**
+   * Grava a conta (sem senha), a identidade e a sessão inicial numa
+   * transação, nessa ordem (a FK da identidade e da sessão pede a conta
+   * antes). Só `insert`: nunca vincula a identidade a uma conta existente
+   * (D78). A unicidade decide a corrida (CA108): e-mail repetido vira
+   * `ErroDeEmailDuplicado` e identidade repetida, `ErroDeIdentidadeDuplicada`,
+   * os dois sem `cause`, porque o `detail` do driver traz o e-mail ou o `sub`.
+   */
+  async salvarComIdentidade(
+    conta: Conta,
+    identidade: IdentidadeExterna,
+    sessaoInicial: SessaoInicial,
+  ): Promise<void> {
+    try {
+      await this.#db.transaction().execute(async (trx) => {
+        await trx
+          .insertInto('contas')
+          .values({
+            id: conta.id,
+            email: conta.email.valor,
+            senha_hash: conta.senhaHash,
+            criada_em: conta.criadaEm,
+          })
+          .execute();
+        await trx
+          .insertInto('identidades_externas')
+          .values({
+            conta_id: conta.id,
+            provedor: identidade.provedor,
+            sub: identidade.sub,
+            criada_em: conta.criadaEm,
+          })
+          .execute();
+        await trx
+          .insertInto('sessoes')
+          .values({
+            token_hash: sessaoInicial.tokenHash,
+            conta_id: conta.id,
+            expira_em: sessaoInicial.expiraEm,
+          })
+          .execute();
+      });
+    } catch (erro) {
+      if (ehEmailDuplicado(erro)) {
+        throw new ErroDeEmailDuplicado();
+      }
+      if (ehUnicidadeViolada(erro, CONSTRAINT_DA_IDENTIDADE)) {
+        throw new ErroDeIdentidadeDuplicada();
+      }
+      throw erro;
+    }
+  }
+
+  async subDaConta(
+    contaId: ContaId,
+    provedor: ProvedorDeIdentidade,
+  ): Promise<string | null> {
+    if (!ehUuid(contaId)) {
+      return null;
+    }
+    const linha = await this.#db
+      .selectFrom('identidades_externas')
+      .select('sub')
+      .where('conta_id', '=', contaId)
+      .where('provedor', '=', provedor)
+      .executeTakeFirst();
+    return linha?.sub ?? null;
+  }
+
+  async listarIdentidades(
+    contaId: ContaId,
+  ): Promise<IdentidadeExternaDaConta[]> {
+    if (!ehUuid(contaId)) {
+      return [];
+    }
+    const linhas = await this.#db
+      .selectFrom('identidades_externas')
+      .select(['provedor', 'sub', 'criada_em'])
+      .where('conta_id', '=', contaId)
+      .orderBy('criada_em', 'asc')
+      .orderBy('provedor', 'asc')
+      .execute();
+    return linhas.map((linha) => ({
+      provedor: linha.provedor,
+      sub: linha.sub,
+      vinculadaEm: linha.criada_em,
+    }));
   }
 }
 
@@ -350,8 +479,8 @@ export class RepositorioDeTentativasDeEntradaPostgres
 }
 
 /**
- * Parte de `contas` na exclusão (D25, ADR-005): apaga as sessões e depois a
- * conta, dentro da transação aberta pela composição (`trx`), que também apaga
+ * Parte de `contas` na exclusão (D25, ADR-005): apaga as sessões, as
+ * identidades externas (o `sub` do Google, CA104) e depois a conta, dentro da transação aberta pela composição (`trx`), que também apaga
  * os dados dos outros módulos, e grava a lápide `contas_excluidas(id,
  * excluida_em = agora)` (ADR-007). Não abre transação própria: se a exclusão
  * desfaz, a lápide some junto.
@@ -376,10 +505,15 @@ export async function excluirRegistrosDaConta(
   if (!trx.isTransaction) {
     throw new TypeError('excluirRegistrosDaConta: exige uma transação');
   }
-  // O cascade de `sessoes` também apagaria; o `delete` explícito deixa a
-  // ordem clara e não depende da FK. O contador do teto de entrada
-  // (`tentativas_de_entrada`) sai pelo cascade, junto com a conta.
+  // O cascade de `sessoes` e de `identidades_externas` também apagaria; o
+  // `delete` explícito deixa a ordem clara e não depende da FK. O contador do
+  // teto de entrada (`tentativas_de_entrada`) sai pelo cascade, junto com a
+  // conta.
   await trx.deleteFrom('sessoes').where('conta_id', '=', contaId).execute();
+  await trx
+    .deleteFrom('identidades_externas')
+    .where('conta_id', '=', contaId)
+    .execute();
   await trx.deleteFrom('contas').where('id', '=', contaId).execute();
   await trx
     .insertInto('contas_excluidas')

@@ -82,12 +82,18 @@ describe('useAvisoDeRetorno', () => {
   });
 
   it.each([
-    ['trampo_excluido', textos.anuncio.trampoExcluido, 'Trampo excluído.'],
+    ['trampo_excluido', textos.anuncio.trampoExcluido, 'Demanda excluída.'],
     ['servico_excluido', textos.anuncio.servicoExcluido, 'Serviço excluído.'],
     [
       'ja_nao_existe',
       textos.anuncio.jaNaoExiste,
       'Este anúncio já não existe.',
+    ],
+    ['avaliacao_enviada', textos.avaliar.enviada, 'Avaliação enviada.'],
+    [
+      'avaliacao_enviada_sem_favorito',
+      textos.avaliar.enviadaSemFavorito,
+      'Avaliação enviada, mas não foi possível favoritar. Você pode favoritar no perfil.',
     ],
   ] as const)(
     'a chave %s entrega o texto da exclusão',

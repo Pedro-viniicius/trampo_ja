@@ -35,7 +35,7 @@ Aprovado pelo dono o plano `docs/produto/planos/mvp-trampo-ja-app.md` (entrega 2
 
 ## 2026-10-21 — App no Expo SDK 57
 
-16. **Versão do Expo (D16):** App no Expo SDK 57 até o Expo Go da loja suportar o 58; subir depois. O Expo Go da App Store no iPhone do dono ainda abre só o SDK 57 e recusava o projeto no 58.
+16. **Versão do Expo (D16, substituída pela 75):** App no Expo SDK 57 até o Expo Go da loja suportar o 58; subir depois. O Expo Go da App Store no iPhone do dono ainda abre só o SDK 57 e recusava o projeto no 58.
 
 ## 2026-10-21 — MVP, entrega 2b (publicação, candidaturas e meus anúncios)
 
@@ -106,3 +106,77 @@ Aprovados pelo dono o plano `docs/produto/planos/pre-lancamento-l4.md` (ADR-008)
 49. **Retirar candidatura** trava o trampo, como encerrar e excluir, e nunca responde `conflito_de_versao`.
 50. **Exclusão de conta grande** (condicional): se a medida passar de 5 s, a transação da exclusão ganha `statement_timeout` próprio de 60 s, como exceção à D42.
 51. **Faixa sem conexão:** uma só, na raiz, com o texto "Sem conexão. Ações que precisam de internet ficam indisponíveis."
+
+## 2026-11-13 — Visual V2 (redesign)
+
+O dono pediu o visual V2 do arquivo `Trampo Já — Redesign.html` em todas as telas, inclusive as que ainda não existem. Referências extraídas em `docs/produto/design/v2/`. Decisões tomadas na abertura (plano e spec ainda a aprovar):
+
+52. **Fontes:** Bricolage Grotesque (títulos) e Figtree (texto e interface), do Google Fonts, empacotadas no app. Substitui a fonte do sistema da D14.
+53. **Ícones:** Feather (`@expo/vector-icons`), equivalente ao Lucide do redesign, traço 2 px. Substitui o Ionicons da D14.
+54. **Dois modos de navegação:** freela (Início, Meus trampos, Conversas e Perfil) e contratante (Início, Demandas, Buscar, Mensagens e Perfil). A conta continua única e faz as duas coisas. A troca de modo fica no Perfil.
+55. **Avaliações e equipe favorita** entram no planejamento: o arquiteto planeja API e app, e a implementação espera a aprovação do plano. Revê o "fora do escopo" do brief do MVP só para esses dois itens. Pagamento dentro do app continua fora: o redesign mostra ganhos e faturamento, mas esses blocos não entram.
+56. **Telas novas só no app**, já no V2: Candidatura enviada, Dicas & minicursos (conteúdo estático), Início do contratante e Perfil da empresa.
+
+Aprovados pelo dono em 2026-11-13 o plano `docs/produto/planos/visual-v2.md` (ADR-009 fontes, ADR-010 modo, ADR-011 avaliações) e a spec `docs/produto/specs/visual-v2.md`, entregas V2a e V2b, com as recomendações:
+
+57. **Fora do V2:** recuperação de senha (o link "Esqueceu sua senha?" sai), horário/experiência/quantidade no trampo, contagem de mensagens não lidas e a lista de pendentes com "Recusar" no Início do contratante.
+58. **Nomes:** "demanda" no modo contratante e "trampo" no modo freela, para o mesmo anúncio. Troca de modo por cartão com interruptor no Perfil. Aba ativa com pílula e cor (Feather não tem ícone preenchido). A exportação continua no formato v1, com os campos novos.
+59. **Avaliações:** imutáveis e sem prazo depois do encerramento; excluir a conta apaga as avaliações que ela deu; destaques do contratante: pagamento em dia, ambiente organizado, instruções claras, respeitoso e pontual.
+60. **Dicas & minicursos:** a equipe escreve 7 conteúdos curtos marcados como rascunho, para o dono revisar.
+
+Decididos pelo dono em 2026-11-13, na revisão da trilha da API da V2b:
+
+61. **Favorito que já existe:** `PUT /favoritos/:contaId` responde 204 quando o favorito já está gravado, mesmo que o vínculo tenha sumido (por exemplo, o trampo que ligava as duas contas foi excluído). O vínculo só é exigido para gravar um favorito novo. A idempotência do CA92 vence.
+62. **Favoritos na exportação:** saem como `[{contaId, criadoEm}]`, no mesmo formato do `GET /favoritos`, e não só os ids. A data é dado da própria conta.
+
+Decididos pelo dono em 2026-11-13, na revisão do app da V2a:
+
+63. **Início do freela como no quadro 04:** saem os atalhos "Publicar trampo" e "Ofertar serviço" e a seção de serviços, cujo "Ver todos" trocava o modo para contratante sem aviso. Publicar fica no "+" do contratante; ofertar serviço, em Perfil › Meus serviços.
+64. **Cartão de demanda (quadro 14) na V2a:** a aba Demandas ganha o cartão próprio, com "Ver candidatos" (ou "Editar" sem candidatos) e "Criada em". A pilha de avatares fica para quando houver dado na API.
+65. **Remoção a pedido do titular:** o roteiro apaga só o comentário (`comentario = null`) e mantém a nota e os destaques; a média de ninguém muda. Remover a avaliação inteira continua possível, como exceção decidida caso a caso.
+66. **Gradiente da V2:** 135°, de `azul.600` a `roxo.600` (tons da escala nova que passam no contraste com texto branco). Substitui o gradiente de 90° de 2026-10-20 nos componentes do app; `#1A7FF6` e `#AF6FF1` continuam as cores-base da marca.
+
+Decidido pelo lead com o designer, dentro da spec:
+
+- **Contexto no chat:** "Sobre: {título}" (`conversas.contexto`), e não "Candidato a {título}", que no chat do freela rotularia o contratante como candidato e não é neutro.
+
+Decididos pelo lead e pelo dono em 2026-11-13, na rodada 1 da revisão do app da V2b:
+
+67. **Id da própria conta no app (desvio do ADR-003):** a API não devolve o id da conta da sessão, então a nota própria usa o `freelancerId` de `/candidaturas/minhas` (Perfil do freela) e o `autorId` de `/trampos/meus` (Perfil da empresa). Sem item na lista, não há id, pedido de resumo nem linha "Avaliações recebidas".
+68. **"Recontratar"** (equipe favorita no Início do contratante) abre a conversa com a pessoa. Se a API recusar por falta de vínculo, o aviso diz o motivo e não navega.
+69. **Aviso `avaliacao_enviada_sem_favorito`:** se a avaliação foi enviada e só o favorito falhou, a tela de origem diz "Avaliação enviada, mas não foi possível favoritar. Você pode favoritar no perfil.", para ninguém reenviar a avaliação.
+70. **Trampo encerrado sem candidatura aceita (R1):** a lista ainda oferece "Avaliar" (o app não sabe, sem campo novo na API, se alguma candidatura foi aceita). A tela Avaliar mostra "Esta demanda foi encerrada sem profissional contratado." com Voltar, em vez de "não encontrado". Esconder o botão exigiria um campo novo na API e fica fora.
+71. **Favoritar só no modo contratante (R4):** o interruptor "Favoritar" do perfil público só aparece no modo contratante e no perfil de outra pessoa (o autor que abre o próprio perfil pelo serviço não o vê; enquanto a lista dos meus serviços não chega, ou se ela falha, o perfil aberto pelo serviço também abre sem o interruptor, R12). O 404 do `PUT /favoritos` (sem vínculo) diz "Só dá para favoritar quem já trabalhou ou conversou com você.". Na tela Avaliar, quem já está na equipe começa com o interruptor ligado e não manda outro `PUT`; desligá-lo ali não tira a pessoa da equipe (isso é no perfil).
+72. **Equipe no Início (R2):** o Início do contratante mostra as 20 pessoas favoritadas mais recentemente. Limita os pedidos de perfil (um por pessoa) e de resumos; a API segue com o teto de 200 favoritos. Uma tela com a equipe inteira fica para depois, se o dono quiser.
+
+Decididos pelo lead em 2026-11-13, nos achados da etapa 12 (roteiro manual no emulador Android):
+
+73. **Destaque "Suas candidaturas" no Início do freela (F1):** "{n} em análise" com candidaturas pendentes; com candidaturas, mas nenhuma pendente, "Nenhuma candidatura em análise" (o mesmo texto do vazio de Meus trampos › Em análise); "Você ainda não se candidatou" só para quem não tem nenhuma. A conta usa `/candidaturas/minhas`, já em cache, sem pedido novo.
+74. **Largura das abas da barra inferior (F4):** cada aba parte da largura natural do rótulo e a sobra da barra é dividida igualmente (as pílulas têm larguras diferentes de propósito). Assim nenhum rótulo corta em 360 dp com fonte 1,0 nem em 411 dp com fonte 1,3, nos dois modos. O rótulo fica em uma linha, e as reticências são o último recurso, só quando nem assim cabe (por exemplo, o contratante em 360 dp com fonte 1,3): a barra mantém a altura fixa de 72, e uma segunda linha seria cortada. No código, o item usa `flex: 0` com `flexGrow: 1`, `flexShrink: 1` e `flexBasis: 'auto'`, porque o `flex: 1` que o bottom-tabs põe em cada item força base 0 no Yoga. Com o item centralizado (`alignSelf: 'center'`), a pílula tem a altura do conteúdo (52 com fonte 1,0), nunca menos de 48.
+
+## 2026-11-14 — App no Expo SDK 58
+
+75. **Versão do Expo (substitui a D16):** o app sobe para o Expo SDK 58 (RN 0.88.1, React 19.3.0, Jest 30), porque o Expo Go da loja passou a abrir só o 58 (plano `docs/produto/planos/sdk-58.md`). Versões continuam exatas; `engines.node` da raiz vai para `>=22.13`, exigência do SDK 58 (aprovado pelo dono). `File.write` ficou assíncrono no `expo-file-system` 58, então o marcador de instalação (S2) e o arquivo da exportação usam `File.writeSync`, com o mesmo comportamento. A perda de sessão passa a usar o `redirectTo` do `Stack.Protected`; o `navigate('/entrar')` só fica para as rotas fora dos grupos (documentos legais) e só na transição para "sem sessão". O `2g`, que entra com o `@expo/cli` 58, é um registro local de eventos do CLI, sem rede, e não telemetria.
+
+## 2026-11-19 — Login com Google
+
+O dono pediu login com conta Google no app (até aqui fora do escopo, `docs/produto/briefs/mvp-trampo-ja.md:58`) e mandou seguir direto para a implementação. Plano `docs/produto/planos/login-google.md` (ADR-012, CA99 a CA110) e spec `docs/produto/specs/login-google.md`. O lead adotou as recomendações do arquiteto, confirmadas pelo dono em 2026-11-19 (D76 a D90, inclusive o identificador `br.com.trampoja.app` da D83):
+
+76. **Biblioteca do app:** `@react-native-google-signin/google-signin` 17.0.0 com `expo-dev-client` 58.0.21, atrás da porta `LoginGoogle`. O Google só funciona em development build; no Expo Go o botão não aparece e o resto do app segue igual.
+77. **Verificação na API:** `jose` 6.2.18 (JWKS do Google com cache), atrás da porta `VerificadorDeTokenGoogle`.
+78. **Sem vínculo automático:** se o e-mail do Google já é de uma conta, a API responde 409 `email_em_uso` e o app pede para entrar com e-mail e senha. Vincular pelo e-mail permitiria o pré-sequestro de conta, porque o cadastro não confirma o e-mail. Saem da spec a política A (toast de vínculo) e a tela "Vincular conta" (política B).
+79. **Primeira entrada:** tela de confirmação com o texto do aceite (D27), sem caixa de seleção e sem registro na API; idade mínima pelos termos (D28). O texto do cadastro com senha não muda.
+80. **Excluir e exportar conta Google:** novo ID token de até 10 min, do mesmo `sub`, escolhido pelo método da sessão (`trampoja.metodo` no secure-store). Uma conta tem um único método, então não há tela com os dois meios.
+81. **Conta Google sem senha** e sem "definir senha" nesta entrega. A troca de e-mail no Google não atualiza `contas.email` (a conta é achada pelo `sub`).
+82. **Development build:** `expo run:android` local para testar o Google; EAS só se o dono preferir.
+83. **Identificadores da loja:** `android.package` e `ios.bundleIdentifier` = `br.com.trampoja.app` (sugestão; o dono confirma antes de publicar, porque o valor é permanente na loja).
+84. **iOS:** o Google entra no iOS só junto com o Sign in with Apple (regra 4.8 da App Store), em plano próprio. Até lá o build iOS sai sem `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`, e o botão some.
+85. **Botão do Google:** segue a diretriz de marca do Google (fundo branco, borda `#747775`, texto `#1F1F1F`, "G" oficial), mas com a fonte Figtree 600 do app no lugar da Google Sans.
+
+Decididos pelo lead em 2026-11-19, na revisão do login com Google (rodadas 1 e 2):
+
+86. **`pnpm --filter mobile start` usa `expo start --go` (R1):** com o `expo-dev-client` instalado, o `expo start` puro abriria o development build. O `start:dev-client` serve o bundle ao development build.
+87. **"Falta pouco!" sem rota própria:** a tela é desenhada no contêiner da tela de origem, para o ID token não virar parâmetro de rota (CA104). O voltar do sistema, o gesto do iOS e o `router.back()` cancelam e voltam à tela de origem, com o foco no "Continuar com Google" (R2, D1, D2, Q1). Durante "Criando conta…", o voltar é ignorado.
+88. **Conta excluída no meio da entrada com Google (R4):** responde 401 `token_google_invalido`, não 500.
+89. **Textos legais na versão 2026-11-19 (rascunho, a revisar por profissional):** a política diz que o Google envia e-mail, identificador, nome e foto e que o app guarda só o e-mail e o identificador; diz também que exportar e excluir pedem a confirmação com o Google, que a exclusão apaga o vínculo e que o acesso continua listado na conta Google até a pessoa removê-lo. Os termos citam o Google no sigilo do acesso e na exclusão.
+90. **Client Web do Google sem "Authorized JavaScript origins" nem redirect URIs (S1):** sem `nonce`, é o que impede um site de obter um ID token com o mesmo `aud`. Nenhum development build aponta para a API de produção.

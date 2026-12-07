@@ -5,12 +5,16 @@ import {
   extrairToken,
 } from '../../../../compartilhado/http/autenticacao.js';
 import { sinalDaConexao } from '../../../../compartilhado/http/sinal-da-conexao.js';
-import type {
-  CasosDeUsoDeContas,
-  Credenciais,
+import {
+  type CasosDeUsoDeContas,
+  type ConfirmacaoDeIdentidade,
+  type Credenciais,
+  type PedidoDeEntradaComGoogle,
+  TAMANHO_MAXIMO_DO_ID_TOKEN,
 } from '../../aplicacao/casos-de-uso.js';
 
 const CREDENCIAIS_INVALIDAS = 'credenciais_invalidas';
+const TOKEN_GOOGLE_INVALIDO = 'token_google_invalido';
 
 /**
  * Formato do corpo de `POST /contas` e `POST /sessoes`. Os limites (tamanho do
@@ -40,16 +44,43 @@ const RESPOSTA_COM_TOKEN = {
 } as const;
 
 /**
- * Corpo de `POST /contas/eu/exclusao` e `/exportacao`: só `senha`, fechado
- * com `propertyNames` (chave extra é 400). Sem `required` e com `null` aceito:
- * senha ausente chega ao caso de uso e vira 403 `senha_incorreta` (CA17), não
- * 400. O teto de 128 fica no caso de uso, antes do scrypt.
+ * Corpo de `POST /sessoes/google` (CA101): só o ID token e o aceite, fechado
+ * com `propertyNames`. `email`, `sub` ou qualquer outra chave vinda do app é
+ * 400: a identidade sai só do token verificado. O token acima de 4096
+ * caracteres é recusado antes de qualquer parse.
  */
-const CORPO_COM_SENHA = {
+const CORPO_DO_LOGIN_GOOGLE = {
+  type: 'object',
+  required: ['idToken'],
+  additionalProperties: false,
+  propertyNames: { enum: ['idToken', 'aceiteDosTermos'] },
+  properties: {
+    idToken: {
+      type: 'string',
+      minLength: 1,
+      maxLength: TAMANHO_MAXIMO_DO_ID_TOKEN,
+    },
+    aceiteDosTermos: { type: 'boolean' },
+  },
+} as const;
+
+/**
+ * Corpo de `POST /contas/eu/exclusao` e `/exportacao` (CA103): `senha` ou
+ * `idTokenGoogle`, um dos dois (`maxProperties: 1`), fechado com
+ * `propertyNames` (chave extra é 400). Sem `required` e com `null` aceito na
+ * senha: senha ausente chega ao caso de uso e vira 403 `senha_incorreta`
+ * (CA17), não 400. O teto de 128 da senha fica no caso de uso, antes do
+ * scrypt; o do token, aqui.
+ */
+const CORPO_DA_CONFIRMACAO = {
   type: 'object',
   additionalProperties: false,
-  propertyNames: { enum: ['senha'] },
-  properties: { senha: { type: ['string', 'null'] } },
+  maxProperties: 1,
+  propertyNames: { enum: ['senha', 'idTokenGoogle'] },
+  properties: {
+    senha: { type: ['string', 'null'] },
+    idTokenGoogle: { type: 'string', maxLength: TAMANHO_MAXIMO_DO_ID_TOKEN },
+  },
 } as const;
 
 /** Objeto fechado: todos os campos obrigatórios e nenhum outro (CA19). */
@@ -80,6 +111,10 @@ export const RESPOSTA_DA_EXPORTACAO = objetoFechado({
   geradoEm: TEXTO,
   conta: objetoFechado({ id: TEXTO, email: TEXTO, criadaEm: TEXTO }),
   sessoes: listaDe(objetoFechado({ criadaEm: TEXTO, expiraEm: TEXTO })),
+  // CA104: o `sub` do Google é dado pessoal da própria conta.
+  identidadesExternas: listaDe(
+    objetoFechado({ provedor: TEXTO, sub: TEXTO, vinculadaEm: TEXTO }),
+  ),
   // `type` com `null`, e não `anyOf`: no `anyOf`, o fast-json-stringify
   // valida o objeto contra o ramo fechado e uma chave a mais vira 500.
   perfil: {
@@ -138,7 +173,39 @@ export const RESPOSTA_DA_EXPORTACAO = objetoFechado({
       ),
     }),
   ),
+  // CA93: as recebidas saem sem comentário (texto de terceiro) e sem
+  // avaliador; o schema fechado descarta os dois se um módulo os mandar.
+  avaliacoesFeitas: listaDe(
+    objetoFechado({
+      trampoId: TEXTO,
+      nota: INTEIRO,
+      destaques: listaDe(TEXTO),
+      comentario: TEXTO_OU_NULO,
+      criadaEm: TEXTO,
+    }),
+  ),
+  avaliacoesRecebidas: listaDe(
+    objetoFechado({
+      nota: INTEIRO,
+      destaques: listaDe(TEXTO),
+      criadaEm: TEXTO,
+    }),
+  ),
+  favoritos: listaDe(objetoFechado({ contaId: TEXTO, criadoEm: TEXTO })),
 });
+
+/**
+ * Só as chaves do contrato, copiadas uma a uma; corpo ausente vira senha
+ * ausente (403 `senha_incorreta`, como antes do login com Google).
+ */
+function confirmacaoDo(
+  corpo: ConfirmacaoDeIdentidade | undefined,
+): ConfirmacaoDeIdentidade {
+  if (corpo?.idTokenGoogle !== undefined) {
+    return { idTokenGoogle: corpo.idTokenGoogle };
+  }
+  return { senha: corpo?.senha };
+}
 
 /**
  * `Cache-Control: no-store` em toda resposta das rotas com senha, inclusive
@@ -148,10 +215,6 @@ const semCache: onSendHookHandler = async (_requisicao, resposta, corpo) => {
   resposta.header('cache-control', 'no-store');
   return corpo;
 };
-
-interface CorpoComSenha {
-  readonly senha?: unknown;
-}
 
 export interface OpcoesDasRotasDeContas {
   /**
@@ -169,18 +232,24 @@ export interface OpcoesDasRotasDeContas {
  *   429 `muitas_requisicoes` com `retry-after` acima do limite por e-mail+IP
  *   (antes do caso de uso) ou do teto por conta no banco (D31, sem rodar o
  *   scrypt, mesmo com a senha certa);
+ * - `POST /sessoes/google {idToken, aceiteDosTermos?}` → 200 `{token}` (conta
+ *   existente) ou 201 (conta criada); 400 corpo; 401 `token_google_invalido`;
+ *   403 `email_nao_verificado`; 409 `aceite_obrigatorio` ou `email_em_uso`;
+ *   503 `google_indisponivel` ou `google_nao_configurado` (CA99–CA102, CA106);
  * - `DELETE /sessoes` (exige `Authorization: Bearer`) → 204; sem sessão, 401.
- * - `POST /contas/eu/exclusao {senha}` (autenticada) → 204; 400 corpo; 403
- *   `senha_incorreta`; 404 conta inexistente (D25, CA17);
- * - `POST /contas/eu/exportacao {senha}` (autenticada) → 200 com o JSON
- *   `trampo-ja.exportacao.v1`; mesmos erros (D26, CA19) e 409
+ * - `POST /contas/eu/exclusao {senha} | {idTokenGoogle}` (autenticada) → 204;
+ *   400 corpo; 403 `senha_incorreta` ou `google_nao_confere`; 404 conta
+ *   inexistente (D25, CA17, CA103); 503 `google_*`;
+ * - `POST /contas/eu/exportacao {senha} | {idTokenGoogle}` (autenticada) →
+ *   200 com o JSON `trampo-ja.exportacao.v1`; mesmos erros (D26, CA19) e 409
  *   `exportacao_grande` acima do teto (D41).
  *
  * As duas últimas respondem sempre com `Cache-Control: no-store`. As quatro
  * com senha respondem 503 `servico_ocupado` com `retry-after` quando a fila do
  * scrypt (ou da exportação) passa da espera máxima, e saem da fila sem rodar
  * se a conexão cair (`sinalDaConexao`, D42). Os demais erros seguem para o
- * tratador compartilhado (`tratarErro`).
+ * tratador compartilhado (`tratarErro`). `POST /sessoes/google` não roda o
+ * scrypt; a reautenticação com Google também não.
  */
 export function criarRotasDeContas(
   casos: CasosDeUsoDeContas,
@@ -237,6 +306,38 @@ export function criarRotasDeContas(
       },
     );
 
+    app.post<{ Body: PedidoDeEntradaComGoogle }>(
+      '/sessoes/google',
+      {
+        schema: {
+          body: CORPO_DO_LOGIN_GOOGLE,
+          response: { 200: RESPOSTA_COM_TOKEN, 201: RESPOSTA_COM_TOKEN },
+        },
+      },
+      async (requisicao, resposta) => {
+        try {
+          const entrada = await casos.entrarComGoogle(requisicao.body);
+          return resposta
+            .code(entrada.criada ? 201 : 200)
+            .send({ token: entrada.token });
+        } catch (erro) {
+          // Como `credenciais_invalidas`: o token recusado é 401, sem dizer
+          // o motivo (assinatura, público, validade…).
+          if (
+            erro instanceof ErroDeRegra &&
+            erro.codigo === TOKEN_GOOGLE_INVALIDO
+          ) {
+            requisicao.log.info(
+              { erro: TOKEN_GOOGLE_INVALIDO },
+              'entrada com Google recusada',
+            );
+            return resposta.code(401).send({ erro: TOKEN_GOOGLE_INVALIDO });
+          }
+          throw erro;
+        }
+      },
+    );
+
     // Escopo próprio: o hook de autenticação vale só para as rotas daqui.
     await app.register(async (autenticadas) => {
       autenticadas.addHook(
@@ -257,25 +358,25 @@ export function criarRotasDeContas(
         return;
       }
 
-      // A senha só chega pelo corpo, nunca pela URL (CA24).
-      autenticadas.post<{ Body: CorpoComSenha | undefined }>(
+      // A senha e o token só chegam pelo corpo, nunca pela URL (CA24).
+      autenticadas.post<{ Body: ConfirmacaoDeIdentidade | undefined }>(
         '/contas/eu/exclusao',
-        { schema: { body: CORPO_COM_SENHA }, onSend: semCache },
+        { schema: { body: CORPO_DA_CONFIRMACAO }, onSend: semCache },
         async (requisicao, resposta) => {
           await casos.excluirConta(
             requisicao.contaId,
-            requisicao.body?.senha,
+            confirmacaoDo(requisicao.body),
             sinalDaConexao(resposta),
           );
           return resposta.code(204).send();
         },
       );
 
-      autenticadas.post<{ Body: CorpoComSenha | undefined }>(
+      autenticadas.post<{ Body: ConfirmacaoDeIdentidade | undefined }>(
         '/contas/eu/exportacao',
         {
           schema: {
-            body: CORPO_COM_SENHA,
+            body: CORPO_DA_CONFIRMACAO,
             response: { 200: RESPOSTA_DA_EXPORTACAO },
           },
           onSend: semCache,
@@ -290,7 +391,7 @@ export function criarRotasDeContas(
           }
           const corpo = await casos.exportarDados(
             requisicao.contaId,
-            requisicao.body?.senha,
+            confirmacaoDo(requisicao.body),
             {
               serializar: (exportacao) => serializar({ ...exportacao }),
               sinal: sinalDaConexao(resposta),

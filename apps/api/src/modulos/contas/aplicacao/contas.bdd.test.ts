@@ -72,10 +72,14 @@ async function exportarObjeto(
   senha: unknown,
   sinal?: AbortSignal,
 ): Promise<ExportacaoV1> {
-  const texto = await casosDeUso.exportarDados(contaId, senha, {
-    ...EM_JSON,
-    ...(sinal ? { sinal } : {}),
-  });
+  const texto = await casosDeUso.exportarDados(
+    contaId,
+    { senha },
+    {
+      ...EM_JSON,
+      ...(sinal ? { sinal } : {}),
+    },
+  );
   return JSON.parse(texto) as ExportacaoV1;
 }
 
@@ -636,7 +640,7 @@ describe('contas: cadastro, entrada e sessão', () => {
         senha: SENHA,
       });
 
-      await casos.excluirConta(contaId, SENHA);
+      await casos.excluirConta(contaId, { senha: SENHA });
 
       expect(dados.exclusoes).toEqual([contaId]);
       expect(await contas.buscarPorId(contaId)).toBeNull();
@@ -651,7 +655,9 @@ describe('contas: cadastro, entrada e sessão', () => {
     it('CA17 — senha errada: 403 senha_incorreta, sem chamar a porta, e nada muda', async () => {
       const verificar = vi.spyOn(hasher, 'verificar');
 
-      const erro = await erroDe(casos.excluirConta(contaId, 'senha-errada'));
+      const erro = await erroDe(
+        casos.excluirConta(contaId, { senha: 'senha-errada' }),
+      );
 
       expect(erro).toBeInstanceOf(ErroProibido);
       expect((erro as ErroProibido).codigo).toBe('senha_incorreta');
@@ -671,7 +677,7 @@ describe('contas: cadastro, entrada e sessão', () => {
         const verificar = vi.spyOn(hasher, 'verificar');
         const buscarPorId = vi.spyOn(contas, 'buscarPorId');
 
-        const erro = await erroDe(casos.excluirConta(contaId, senha));
+        const erro = await erroDe(casos.excluirConta(contaId, { senha }));
 
         expect((erro as ErroProibido).codigo).toBe('senha_incorreta');
         expect(erro).toBeInstanceOf(ErroProibido);
@@ -684,7 +690,9 @@ describe('contas: cadastro, entrada e sessão', () => {
     it('CA17 — senha com exatamente 128 caracteres ainda é conferida (o teto é inclusivo)', async () => {
       const verificar = vi.spyOn(hasher, 'verificar');
 
-      const erro = await erroDe(casos.excluirConta(contaId, 'a'.repeat(128)));
+      const erro = await erroDe(
+        casos.excluirConta(contaId, { senha: 'a'.repeat(128) }),
+      );
 
       expect((erro as ErroProibido).codigo).toBe('senha_incorreta');
       expect(verificar).toHaveBeenCalledTimes(1);
@@ -694,7 +702,9 @@ describe('contas: cadastro, entrada e sessão', () => {
       const verificar = vi.spyOn(hasher, 'verificar');
 
       const erro = await erroDe(
-        casos.excluirConta('00000000-0000-4000-8000-000000000000', SENHA),
+        casos.excluirConta('00000000-0000-4000-8000-000000000000', {
+          senha: SENHA,
+        }),
       );
 
       expect(erro).toBeInstanceOf(ErroNaoEncontrado);
@@ -704,8 +714,8 @@ describe('contas: cadastro, entrada e sessão', () => {
 
     it('CA17 — dois pedidos concorrentes com a senha certa: os dois terminam sem erro (o segundo encontra tudo vazio)', async () => {
       const resultados = await Promise.allSettled([
-        casos.excluirConta(contaId, SENHA),
-        casos.excluirConta(contaId, SENHA),
+        casos.excluirConta(contaId, { senha: SENHA }),
+        casos.excluirConta(contaId, { senha: SENHA }),
       ]);
 
       expect(resultados.map((r) => r.status)).toEqual([
@@ -721,7 +731,7 @@ describe('contas: cadastro, entrada e sessão', () => {
     it('falha da porta sobe como está e a conta continua', async () => {
       vi.spyOn(dados, 'excluirTudo').mockRejectedValue(new Error('banco fora'));
 
-      const erro = await erroDe(casos.excluirConta(contaId, SENHA));
+      const erro = await erroDe(casos.excluirConta(contaId, { senha: SENHA }));
 
       expect(erro.message).toBe('banco fora');
       expect(await casos.validarSessao(token)).toBe(contaId);
@@ -761,6 +771,19 @@ describe('contas: cadastro, entrada e sessão', () => {
           minhasMensagens: [],
         },
       ],
+      avaliacoesFeitas: [
+        {
+          trampoId: 't9',
+          nota: 5,
+          destaques: ['pontual'],
+          comentario: 'Muito atencioso',
+          criadaEm: '2026-10-19T10:00:00.000Z',
+        },
+      ],
+      avaliacoesRecebidas: [
+        { nota: 4, destaques: [], criadaEm: '2026-10-19T10:00:00.000Z' },
+      ],
+      favoritos: [{ contaId: 'u2', criadoEm: '2026-10-19T10:00:00.000Z' }],
     };
 
     let token: string;
@@ -797,6 +820,8 @@ describe('contas: cadastro, entrada e sessão', () => {
             expiraEm: '2026-11-19T13:00:00.000Z',
           },
         ],
+        // CA104: a conta com senha sai com a lista vazia.
+        identidadesExternas: [],
         ...PARTES,
       });
       expect(dados.coletas).toEqual([contaId]);
@@ -827,17 +852,21 @@ describe('contas: cadastro, entrada e sessão', () => {
         'geradoEm',
         'conta',
         'sessoes',
+        'identidadesExternas',
         'perfil',
         'trampos',
         'servicos',
         'candidaturas',
         'conversas',
+        'avaliacoesFeitas',
+        'avaliacoesRecebidas',
+        'favoritos',
       ]);
     });
 
     it('senha errada: 403 senha_incorreta, sem coletar nada', async () => {
       const erro = await erroDe(
-        casos.exportarDados(contaId, 'senha-errada', EM_JSON),
+        casos.exportarDados(contaId, { senha: 'senha-errada' }, EM_JSON),
       );
 
       expect(erro).toBeInstanceOf(ErroProibido);
@@ -851,7 +880,9 @@ describe('contas: cadastro, entrada e sessão', () => {
       async (_, senha) => {
         const verificar = vi.spyOn(hasher, 'verificar');
 
-        const erro = await erroDe(casos.exportarDados(contaId, senha, EM_JSON));
+        const erro = await erroDe(
+          casos.exportarDados(contaId, { senha }, EM_JSON),
+        );
 
         expect((erro as ErroProibido).codigo).toBe('senha_incorreta');
         expect(verificar).not.toHaveBeenCalled();
@@ -861,7 +892,7 @@ describe('contas: cadastro, entrada e sessão', () => {
 
     it('conta inexistente: 404, sem coletar', async () => {
       const erro = await erroDe(
-        casos.exportarDados('nao-e-uuid', SENHA, EM_JSON),
+        casos.exportarDados('nao-e-uuid', { senha: SENHA }, EM_JSON),
       );
 
       expect(erro).toBeInstanceOf(ErroNaoEncontrado);
@@ -973,7 +1004,9 @@ describe('contas: cadastro, entrada e sessão', () => {
       );
       coleta.falharNaPrimeira = true;
 
-      const erro = await erroDe(primeira.exportarDados(contaA, SENHA, EM_JSON));
+      const erro = await erroDe(
+        primeira.exportarDados(contaA, { senha: SENHA }, EM_JSON),
+      );
 
       expect(erro.message).toBe('banco fora');
       expect(semaforo.emUso).toBe(0);
@@ -991,7 +1024,9 @@ describe('contas: cadastro, entrada e sessão', () => {
       const executar = vi.spyOn(semaforo, 'executar');
       const { primeira, contaA } = await duasMontagens(coleta, semaforo);
 
-      await erroDe(primeira.exportarDados(contaA, 'senha-errada', EM_JSON));
+      await erroDe(
+        primeira.exportarDados(contaA, { senha: 'senha-errada' }, EM_JSON),
+      );
 
       expect(executar).not.toHaveBeenCalled();
     });
@@ -1037,7 +1072,7 @@ describe('contas: cadastro, entrada e sessão', () => {
       const serializar = vi.fn((e: ExportacaoV1) => JSON.stringify(e));
 
       const erro = await erroDe(
-        casos.exportarDados(contaId, SENHA, { serializar }),
+        casos.exportarDados(contaId, { senha: SENHA }, { serializar }),
       );
 
       expect(erro).toBeInstanceOf(ErroDeRegra);
@@ -1058,7 +1093,9 @@ describe('contas: cadastro, entrada e sessão', () => {
       expect(dados.coletas).toEqual([contaId]);
 
       dados.medida += 1;
-      const erro = await erroDe(casos.exportarDados(contaId, SENHA, EM_JSON));
+      const erro = await erroDe(
+        casos.exportarDados(contaId, { senha: SENHA }, EM_JSON),
+      );
       expect((erro as ErroDeRegra).codigo).toBe('exportacao_grande');
       expect(dados.coletas).toEqual([contaId]);
     });
@@ -1067,7 +1104,9 @@ describe('contas: cadastro, entrada e sessão', () => {
       dados.medida = medidaParaTotal(TETO_DA_EXPORTACAO_BYTES, 1);
       await casos.entrar({ email: EMAIL, senha: SENHA });
 
-      const erro = await erroDe(casos.exportarDados(contaId, SENHA, EM_JSON));
+      const erro = await erroDe(
+        casos.exportarDados(contaId, { senha: SENHA }, EM_JSON),
+      );
 
       expect((erro as ErroDeRegra).codigo).toBe('exportacao_grande');
       expect(dados.coletas).toEqual([]);
@@ -1076,7 +1115,9 @@ describe('contas: cadastro, entrada e sessão', () => {
     it('CA48 — uma medida inválida (NaN) também recusa, sem coletar (falha fechada)', async () => {
       dados.medida = Number.NaN;
 
-      const erro = await erroDe(casos.exportarDados(contaId, SENHA, EM_JSON));
+      const erro = await erroDe(
+        casos.exportarDados(contaId, { senha: SENHA }, EM_JSON),
+      );
 
       expect((erro as ErroDeRegra).codigo).toBe('exportacao_grande');
       expect(dados.coletas).toEqual([]);
@@ -1095,12 +1136,16 @@ describe('contas: cadastro, entrada e sessão', () => {
         return coletar(id);
       });
 
-      const texto = await casos.exportarDados(contaId, SENHA, {
-        serializar: (e) => {
-          passos.push(`serializar:${semaforo.emUso}`);
-          return `serializado:${e.conta.id}`;
+      const texto = await casos.exportarDados(
+        contaId,
+        { senha: SENHA },
+        {
+          serializar: (e) => {
+            passos.push(`serializar:${semaforo.emUso}`);
+            return `serializado:${e.conta.id}`;
+          },
         },
-      });
+      );
 
       expect(passos).toEqual(['medir:1', 'coletar:1', 'serializar:1']);
       // O texto devolvido é o do serializador, sem tocar.
@@ -1129,11 +1174,15 @@ describe('contas: cadastro, entrada e sessão', () => {
 
     it('a serialização que falha sobe como está e libera a vaga', async () => {
       const erro = await erroDe(
-        casos.exportarDados(contaId, SENHA, {
-          serializar: () => {
-            throw new Error('fora do contrato');
+        casos.exportarDados(
+          contaId,
+          { senha: SENHA },
+          {
+            serializar: () => {
+              throw new Error('fora do contrato');
+            },
           },
-        }),
+        ),
       );
 
       expect(erro.message).toBe('fora do contrato');
@@ -1209,7 +1258,7 @@ describe('contas: cadastro, entrada e sessão', () => {
       const { token } = await casos.criarConta({ email: EMAIL, senha: SENHA });
       const contaId = (await casos.validarSessao(token)) ?? '';
 
-      await casos.excluirConta(contaId, SENHA);
+      await casos.excluirConta(contaId, { senha: SENHA });
 
       expect(lapides.gravadas()).toEqual({
         [contaId]: '2026-10-20T12:00:00.000Z',
@@ -1219,7 +1268,7 @@ describe('contas: cadastro, entrada e sessão', () => {
     it('CA47 — Dado um registro gravado por escrita em voo depois da exclusão, quando a limpeza roda 10 min depois, então ele é apagado e a lápide também; antes disso, nada muda', async () => {
       const { token } = await casos.criarConta({ email: EMAIL, senha: SENHA });
       const contaId = (await casos.validarSessao(token)) ?? '';
-      await casos.excluirConta(contaId, SENHA);
+      await casos.excluirConta(contaId, { senha: SENHA });
       // Escrita em voo que terminou depois da exclusão: uma sessão órfã.
       await sessoes.salvar(sha256('orfa'), contaId, emMs(DURACAO_DA_SESSAO_MS));
       expect(ESPERA_DA_LAPIDE_MS).toBe(10 * MINUTO_MS);
@@ -1458,7 +1507,7 @@ describe('contas: cadastro, entrada e sessão', () => {
 
         const exportacao = await exportarObjeto(casos, contaId, digitada);
         expect(exportacao.conta.id).toBe(contaId);
-        await casos.excluirConta(contaId, digitada);
+        await casos.excluirConta(contaId, { senha: digitada });
         expect(dados.exclusoes).toEqual([contaId]);
       },
     );
@@ -1476,7 +1525,7 @@ describe('contas: cadastro, entrada e sessão', () => {
       expect((await exportarObjeto(casos, antiga.id, NFD)).conta.id).toBe(
         antiga.id,
       );
-      await casos.excluirConta(antiga.id, NFD);
+      await casos.excluirConta(antiga.id, { senha: NFD });
       expect(dados.exclusoes).toEqual([antiga.id]);
     });
 
@@ -1672,12 +1721,13 @@ describe('contas: cadastro, entrada e sessão', () => {
       },
       {
         nome: 'exclusão',
-        pedir: (c: CasosDeUsoDeContas, id: string) => c.excluirConta(id, SENHA),
+        pedir: (c: CasosDeUsoDeContas, id: string) =>
+          c.excluirConta(id, { senha: SENHA }),
       },
       {
         nome: 'exportação',
         pedir: (c: CasosDeUsoDeContas, id: string) =>
-          c.exportarDados(id, SENHA, EM_JSON),
+          c.exportarDados(id, { senha: SENHA }, EM_JSON),
       },
     ];
 
@@ -1744,9 +1794,10 @@ describe('contas: cadastro, entrada e sessão', () => {
         ...casos,
         criarConta: (credenciais) => casos.criarConta(credenciais, sinal),
         entrar: (credenciais) => casos.entrar(credenciais, sinal),
-        excluirConta: (id, senha) => casos.excluirConta(id, senha, sinal),
-        exportarDados: (id, senha, opcoes) =>
-          casos.exportarDados(id, senha, { ...opcoes, sinal }),
+        excluirConta: (id, confirmacao) =>
+          casos.excluirConta(id, confirmacao, sinal),
+        exportarDados: (id, confirmacao, opcoes) =>
+          casos.exportarDados(id, confirmacao, { ...opcoes, sinal }),
       };
       return pedir(comSinal, contaId);
     }
@@ -1755,10 +1806,12 @@ describe('contas: cadastro, entrada e sessão', () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const vaga = ocupar(exportacao);
 
-      const resultado = casos.exportarDados(contaId, SENHA, EM_JSON).then(
-        () => null,
-        (erro: Error) => erro,
-      );
+      const resultado = casos
+        .exportarDados(contaId, { senha: SENHA }, EM_JSON)
+        .then(
+          () => null,
+          (erro: Error) => erro,
+        );
       await esperarFila(exportacao, 1);
       await vi.advanceTimersByTimeAsync(ESPERA_MAXIMA_NA_FILA_MS);
 
@@ -1774,7 +1827,11 @@ describe('contas: cadastro, entrada e sessão', () => {
       const conexao = new AbortController();
 
       const resultado = casos
-        .exportarDados(contaId, SENHA, { ...EM_JSON, sinal: conexao.signal })
+        .exportarDados(
+          contaId,
+          { senha: SENHA },
+          { ...EM_JSON, sinal: conexao.signal },
+        )
         .then(
           () => null,
           (erro: Error) => erro,

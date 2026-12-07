@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 /** Variáveis de ambiente que o app lê. */
 export interface AmbienteDaApi {
   readonly EXPO_PUBLIC_API_URL?: string;
@@ -63,4 +65,62 @@ export function urlDaApi(
     );
   }
   return valor.replace(/\/+$/, '');
+}
+
+/** Variáveis do login com Google que o app lê (D76). Não são segredo. */
+export interface AmbienteDoGoogle {
+  readonly EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?: string;
+  readonly EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?: string;
+}
+
+/** Configuração do login com Google para o SDK nativo. */
+export interface ConfigDoGoogle {
+  /** Client ID do tipo "Aplicativo da Web": o `aud` do ID token. */
+  readonly webClientId: string;
+  /** Client ID do tipo iOS; só existe no iOS. */
+  readonly iosClientId?: string;
+}
+
+/**
+ * Client ID do Google: `<número>-<id>.apps.googleusercontent.com`, o mesmo
+ * formato que a API aceita em `GOOGLE_CLIENT_IDS` (e que o `app.config.ts`
+ * confere no ID iOS).
+ */
+const FORMATO_DO_CLIENT_ID = /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/;
+
+/** O valor aparado, se está no formato de client ID; senão, `null`. */
+function clientIdValido(valor: string | undefined): string | null {
+  const aparado = valor?.trim() ?? '';
+  return FORMATO_DO_CLIENT_ID.test(aparado) ? aparado : null;
+}
+
+/**
+ * Configuração do login com Google, ou `null` quando ele não está
+ * configurado neste build (CA106: o botão não aparece, e nada quebra):
+ *
+ * - sem `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, ou com ele fora do formato;
+ * - no iOS, também sem `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` válido (D84: o
+ *   build iOS sai sem ele até existir o Sign in with Apple).
+ *
+ * Nunca lança nem repete o valor. Como em `urlDaApi`, o padrão cita cada
+ * variável por extenso: o Babel do Expo só embute o acesso estático.
+ */
+export function configDoGoogle(
+  env: AmbienteDoGoogle = {
+    EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
+      process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+    EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
+      process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
+  },
+  plataforma: string = Platform.OS,
+): ConfigDoGoogle | null {
+  const webClientId = clientIdValido(env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID);
+  if (webClientId === null) {
+    return null;
+  }
+  if (plataforma !== 'ios') {
+    return { webClientId };
+  }
+  const iosClientId = clientIdValido(env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
+  return iosClientId === null ? null : { webClientId, iosClientId };
 }

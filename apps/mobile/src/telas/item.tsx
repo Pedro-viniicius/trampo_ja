@@ -17,6 +17,9 @@ export function CartaoDoItem({
       cidade={item.cidade}
       valorFormatado={item.valorFormatado}
       dataFormatada={item.dataFormatada}
+      prazoFormatado={item.prazoFormatado}
+      autor={item.autor}
+      nota={item.nota}
       onPress={() => onAbrir(item)}
     />
   );

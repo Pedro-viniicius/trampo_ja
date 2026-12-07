@@ -8,6 +8,7 @@ Migrações do banco, aplicadas pelo `Migrator` do Kysely (`src/compartilhado/ba
   - Migração que cria tabela: o `down` usa `removerTabelaSeVazia(db, '<tabela>')`, que aborta se houver linhas.
     - Exceção: tabela só de contadores de segurança que vencem sozinhos, sem dado de pessoa (ex.: `0008_tentativas_de_entrada`), pode ser removida com linhas, desde que o `down` justifique em comentário.
   - Migração que altera tabela (a primeira é `0006_anuncios.ts`): o `down` trava a tabela (`lock table … in access exclusive mode`) e confere se há linha que o esquema antigo não aceita ou cujo dado se perderia; se houver, lança um erro com `code` próprio (é o que aparece na saída do `migrar`) e mensagem fixa, sem valor de linha. Só remove sem conferir a coluna que não guarda dado de pessoa (ex.: o contador `servicos.versao`).
+    - `0010_identidades_externas.ts` (login com Google) altera `contas` e cria `identidades_externas` na mesma migração: o `down` trava as duas e aborta com `MIGRACAO_0010_COM_DADOS` se houver conta sem senha ou identidade gravada. Para reverter com contas Google, exclua essas contas antes (D25), o que apaga os dados delas.
 - Aplicar: `pnpm --filter api migrar` (banco de desenvolvimento) ou `pnpm --filter api migrar -- --teste`.
 - Reverter a última: `pnpm --filter api migrar -- --baixar`.
 

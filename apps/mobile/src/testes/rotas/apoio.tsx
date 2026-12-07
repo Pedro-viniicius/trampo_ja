@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { MockContextConfig } from 'expo-router/testing-library';
+import { Text } from 'react-native';
 import { NavegacaoRaiz } from '../../app/_layout';
 import * as LayoutPublico from '../../app/(publico)/_layout';
 import Cadastro from '../../app/(publico)/cadastro';
@@ -11,9 +12,18 @@ import {
   type ArmazenamentoEmMemoria,
   criarArmazenamentoEmMemoria,
 } from '../../estado/armazenamento-token';
+import {
+  type ArmazenamentoDoModoEmMemoria,
+  criarArmazenamentoDoModoEmMemoria,
+  type Modo,
+} from '../../estado/modo';
 import { Provedores } from '../../estado/provedores';
 import { textos } from '../../textos/pt-BR';
 import { criarFetchFalso, type FetchFalso } from '../fetch-falso';
+import {
+  criarLoginGoogleIndisponivel,
+  type LoginGoogleFalso,
+} from '../login-google-falso';
 import { type RenderRouterResult, renderRouter } from '../render-router';
 import { criarQueryClientDeTeste, URL_BASE_DE_TESTE } from '../renderizar';
 
@@ -52,16 +62,33 @@ export interface OpcoesDasRotas {
    * `criarArmazenamentoEmMemoria(TOKEN_DE_TESTE)`.
    */
   readonly armazenamento?: ArmazenamentoEmMemoria;
+  /**
+   * Modo gravado no aparelho ao abrir o app. Padrão: `null` (nada gravado:
+   * abre em freela). Ignorado se `armazenamentoDoModo` vier.
+   */
+  readonly modo?: Modo | null;
+  /**
+   * Padrão: fake em memória com `modo`. Passe o mesmo fake em duas
+   * renderizações para simular reabrir o app.
+   */
+  readonly armazenamentoDoModo?: ArmazenamentoDoModoEmMemoria;
   /** Padrão: `criarFetchFalso()` sem rotas (tudo 404). */
   readonly fetch?: FetchFalso;
   /** Padrão: `criarQueryClientDeTeste()`. */
   readonly queryClient?: QueryClient;
+  /**
+   * Fake do login com Google. Padrão: indisponível (como sem configuração
+   * ou no Expo Go): o botão não aparece. O SDK nativo nunca roda em teste.
+   */
+  readonly loginGoogle?: LoginGoogleFalso;
 }
 
 export type RotasRenderizadas = RenderRouterResult & {
   readonly armazenamento: ArmazenamentoEmMemoria;
+  readonly armazenamentoDoModo: ArmazenamentoDoModoEmMemoria;
   readonly fetch: FetchFalso;
   readonly queryClient: QueryClient;
+  readonly loginGoogle: LoginGoogleFalso;
 };
 
 /** Rotas reais do grupo `(publico)` (entrada, entrar, cadastro e o layout). */
@@ -71,6 +98,26 @@ export const ROTAS_PUBLICAS: MapaDeRotas = {
   '(publico)/entrar': Entrar,
   '(publico)/cadastro': Cadastro,
 };
+
+/**
+ * As seis rotas que o layout das abas declara (ADR-010), cada uma como um
+ * texto `stub: <rota>`. O layout avisa no console quando falta uma delas no
+ * mapa: espalhe isto antes das rotas reais que o teste usa.
+ */
+export function abasDeStub(): MapaDeRotas {
+  const stub = (nome: string) =>
+    function Stub() {
+      return <Text>{`stub: ${nome}`}</Text>;
+    };
+  return {
+    '(app)/(abas)/index': stub('index'),
+    '(app)/(abas)/meus-trampos': stub('meus-trampos'),
+    '(app)/(abas)/demandas': stub('demandas'),
+    '(app)/(abas)/buscar': stub('buscar'),
+    '(app)/(abas)/conversas': stub('conversas'),
+    '(app)/(abas)/perfil': stub('perfil'),
+  };
+}
 
 /** Rotas legais da raiz (fora das guardas), nas rotas padrão. */
 export const ROTAS_LEGAIS: MapaDeRotas = {
@@ -99,17 +146,22 @@ export async function renderizarRotas(
   {
     initialUrl = '/',
     armazenamento = criarArmazenamentoEmMemoria(),
+    modo = null,
+    armazenamentoDoModo = criarArmazenamentoDoModoEmMemoria(modo),
     fetch = criarFetchFalso(),
     queryClient = criarQueryClientDeTeste(),
+    loginGoogle = criarLoginGoogleIndisponivel(),
   }: OpcoesDasRotas = {},
 ): Promise<RotasRenderizadas> {
   function LayoutRaizDeTeste() {
     return (
       <Provedores
         armazenamento={armazenamento}
+        armazenamentoDoModo={armazenamentoDoModo}
         queryClient={queryClient}
         fetch={fetch.fetch}
         urlBase={URL_BASE_DE_TESTE}
+        loginGoogle={loginGoogle}
       >
         <NavegacaoRaiz />
       </Provedores>
@@ -124,5 +176,11 @@ export async function renderizarRotas(
     },
     { initialUrl },
   );
-  return Object.assign(resultado, { armazenamento, fetch, queryClient });
+  return Object.assign(resultado, {
+    armazenamento,
+    armazenamentoDoModo,
+    fetch,
+    queryClient,
+    loginGoogle,
+  });
 }
