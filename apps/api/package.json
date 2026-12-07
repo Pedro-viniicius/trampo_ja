@@ -15,10 +15,10 @@
     "lint": "biome check ."
   },
   "dependencies": {
-    "@fastify/rate-limit": "11.2.1",
-    "fastify": "5.12.7",
-    "jose": "6.2.18",
-    "kysely": "0.29.7",
+    "@fastify/rate-limit": "11.3.0",
+    "fastify": "5.12.8",
+    "jose": "6.2.19",
+    "kysely": "0.29.9",
     "pg": "8.23.1"
   },
   "devDependencies": {
